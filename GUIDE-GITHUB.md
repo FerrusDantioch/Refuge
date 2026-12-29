@@ -1,115 +1,62 @@
-# Refuge
+# Refuge — Guide de publication et mise à jour
 
-Application web (PWA) d'aide aux crises de surcharge sensorielle.
-Fonctionne hors-ligne, sans compte, sans traceur. Toutes les données restent
-sur le téléphone.
+Application d'aide aux crises de surcharge sensorielle.
+Fonctionne 100 % hors-ligne, sans compte, sans traceur. Toutes les données sont
+enregistrées localement sur ton appareil.
 
-Ce guide explique comment publier et modifier Refuge **entièrement depuis un
-téléphone Android**, via l'interface web de GitHub, sans ordinateur ni ligne
-de commande.
+Ce guide explique comment publier et mettre à jour la version Web / PWA de
+Refuge via GitHub Pages (pour les builds natifs **Android Capacitor** et
+**PC Windows Electron**, voir [`MULTI-TARGET-PREP.md`](MULTI-TARGET-PREP.md)).
 
-## Publier cette application (depuis un téléphone Android)
+## Publier la version Web / PWA sur GitHub Pages
 
 ### 1. Créer le dépôt
 
-1. Ouvrez **github.com** dans Chrome, connectez-vous.
-2. Touchez le **+** en haut à droite → **New repository**.
+1. Ouvre **github.com** et connecte-toi.
+2. Touche le **+** en haut à droite → **New repository**.
 3. **Repository name** : `Refuge`
-4. Cochez **Public**. *(GitHub Pages n'est gratuit que sur les dépôts publics.)*
-5. Ne cochez rien d'autre. Touchez **Create repository**.
+4. Coche **Public**. *(GitHub Pages n'est gratuit que sur les dépôts publics.)*
+5. Ne coche rien d'autre. Touche **Create repository**.
 
 ### 2. Envoyer les fichiers
 
-1. Rangez dans un même dossier de votre téléphone les fichiers de ce dépôt.
-   Il en faut **8** pour que l'application fonctionne : ceux du tableau
-   « Les fichiers », plus bas.
-2. Sur la page de votre dépôt, touchez **Add file** → **Upload files**.
-   *Si vous ne voyez pas ce bouton : menu ⋮ de Chrome → cochez
-   « Version pour ordinateur ».*
-3. Touchez **choose your files**, ouvrez ce dossier, puis
-   **sélectionnez les 8 fichiers** (appui long sur le premier, puis touchez
-   les autres). Les fichiers de documentation (`README.md`, `LICENSE`…) sont
-   facultatifs : ajoutez-les si vous voulez.
-4. Descendez, touchez **Commit changes**.
+1. Range dans un même dossier les fichiers de ce dépôt (`index.html`,
+   `styles.css`, `version.js`, `theme-init.js`, `environnement.js`,
+   `stockage.js`, `sauvegarde.js`, `app.js`, `sw.js`, `manifest.webmanifest`,
+   `oxanium.woff2`, `literata.woff2`, `jetbrains-mono.woff2`, `POLICES-OFL.txt`,
+   `LICENSE`, et les icônes `.png`).
+2. Sur la page de ton dépôt, touche **Add file** → **Upload files**, puis
+   envoie les fichiers et valide avec **Commit changes**.
 
-> ⚠️ Les fichiers doivent être **à la racine** du dépôt, pas dans un
-> sous-dossier. C'est pour cela que cette version n'a pas de dossier `icons/`.
-> L'envoi depuis un téléphone ne sait pas créer de sous-dossier.
+> ⚠️ Les fichiers runtime Web doivent rester **à la racine** du dépôt pour
+> GitHub Pages.
 
 ### 3. Activer GitHub Pages
 
 1. Onglet **Settings** du dépôt (roue dentée).
 2. Menu de gauche → **Pages**.
 3. **Source** : `Deploy from a branch`.
-4. **Branch** : `main`, dossier `/ (root)`. Touchez **Save**.
-5. Patientez 1 à 2 minutes, puis rechargez la page : l'adresse apparaît en haut.
+4. **Branch** : `main`, dossier `/ (root)`. Touche **Save**.
+5. Patiente 1 à 2 minutes, puis recharge la page : l'adresse apparaît en haut.
 
-Elle ressemble à : `https://votre-pseudo.github.io/Refuge/`
-
-### 4. Installer sur l'écran d'accueil
-
-1. Ouvrez cette adresse dans Chrome.
-2. Menu ⋮ → **Ajouter à l'écran d'accueil** → **Installer**.
-
-L'icône apparaît sur votre écran d'accueil. L'application s'ouvre en plein
-écran et fonctionne **sans connexion**.
+Elle ressemble à : `https://ton-pseudo.github.io/Refuge/`
 
 ---
 
-## Modifier l'application plus tard
+## Mettre à jour l'application plus tard
 
-Gros avantage de GitHub : **vous pouvez éditer directement depuis le
-téléphone**, sans rien réenvoyer.
+1. Modifie les fichiers souhaités (`index.html`, `styles.css`, `app.js`, etc.)
+   et mets à jour `version.js` si le numéro de version change.
+2. Valide avec **Commit changes** (ou `git push`).
+3. `sw.js` recalcule automatiquement l'empreinte SHA-256 de la coquille
+   (`refuge-cache-<sha256>`) : aucune incrémentation manuelle de cache n'est
+   nécessaire tant que tous les fichiers runtime figurent dans `COQUILLE`.
+4. Compte 1 à 2 minutes pour que GitHub Pages republie. Sur les appareils déjà
+   installés en PWA, une note discrète propose la mise à jour dans
+   **Réglages → Mettre à jour**.
 
-1. Sur GitHub, ouvrez le fichier (`index.html` pour les textes,
-   `styles.css` pour les couleurs).
-2. Touchez le **crayon** ✏️ en haut à droite.
-3. Modifiez, puis **Commit changes**.
-
-**À faire à chaque modification** : ouvrez `sw.js` et incrémentez la version,
-tout en haut :
-
-```js
-const CACHE = 'refuge-v1';   →   const CACHE = 'refuge-v2';
-```
-
-Sans cela, votre téléphone continue d'afficher l'ancienne version qu'il garde
-en mémoire. Comptez 1 à 2 minutes après chaque commit pour que GitHub Pages
-republie.
-
----
-
-## Mettre à jour une application déjà publiée
-
-Si Refuge est déjà en ligne et que vous voulez installer une nouvelle version
-(par exemple passer de la v1 à la v2) :
-
-1. Rangez dans un même dossier du téléphone les nouveaux fichiers du dépôt.
-2. Sur votre dépôt GitHub : **Add file** → **Upload files**.
-3. Sélectionnez les **mêmes 8 fichiers** que la première fois. GitHub
-   **remplace** les anciens automatiquement : il n'y a rien à supprimer.
-4. **Commit changes**, puis attendez 1 à 2 minutes.
-5. Sur le téléphone, ouvrez l'application et **fermez-la complètement**
-   (bouton carré d'Android → balayer la fenêtre), puis rouvrez-la. La nouvelle
-   version s'installe au second lancement.
-
-Vos données ne sont pas touchées : le journal, les réglages, le protocole et
-les liens vivent dans le téléphone, pas dans les fichiers du dépôt.
-
----
-
-## Les fichiers
-
-| Fichier | Rôle |
-|---|---|
-| `index.html` | Les 5 écrans et **tous les textes affichés** |
-| `styles.css` | Couleurs, tailles, les 3 thèmes (tout est en haut du fichier) |
-| `app.js` | Le comportement : boutons, protocole, carte image, liens, journal, respiration |
-| `sw.js` | Le mode hors-ligne |
-| `manifest.json` | Nom et icône de l'application |
-| `icon-192.png` `icon-512.png` `maskable-512.png` | Les icônes |
-
-Tout le code est commenté en français.
+Tes données (journal, réglages, protocole, liens) restent enregistrées
+localement sur ton appareil et ne sont pas touchées lors des mises à jour.
 
 ---
 
@@ -117,18 +64,17 @@ Tout le code est commenté en français.
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
-| Page blanche | Fichiers dans un sous-dossier | Les fichiers doivent être à la racine du dépôt |
+| Page blanche | Fichiers manquants à la racine | Vérifier que tous les fichiers runtime sont bien présents |
 | Erreur 404 | Pages pas encore publié | Attendre 2 min, recharger |
-| Pas de « Ajouter à l'écran d'accueil » | Adresse en `http://` | L'adresse GitHub Pages est en `https://`, vérifiez-la |
-| Une modification n'apparaît pas | Cache du service worker | Incrémenter `CACHE` dans `sw.js` |
-| Le style a disparu | Un fichier manquant à l'envoi | Vérifier que les 8 fichiers sont bien là |
+| Pas d'option d'installation | Adresse en `http://` | L'adresse GitHub Pages doit être en `https://` |
+| Une modification n'apparaît pas | Copie précédente encore active | Toucher « Mettre à jour » dans Réglages après publication |
 
 ---
 
 ## Limites assumées
 
-Aucune application web ne peut envoyer un SMS toute seule, régler la
-luminosité, ni activer « Ne pas déranger » : Android l'interdit. Refuge ouvre
+Refuge n'envoie jamais un SMS tout seul, ne règle pas la luminosité et
+n'active pas « Ne pas déranger » : le système l'interdit. Refuge ouvre
 l'application SMS avec le destinataire et le texte déjà remplis (il reste un
 appui sur « Envoyer »), et accompagne les deux autres gestes par des guides
 visuels.

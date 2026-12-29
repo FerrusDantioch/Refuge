@@ -1,3 +1,38 @@
+# Fichiers système
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Éditeurs
+.vscode/
+.idea/
+*.swp
+*~
+
+# Dépendances, tests et dossiers générés
 node_modules/
+package-lock.json
+www/
 test-results/
 playwright-report/
+
+# Builds PC autonome (Electron) et Android (Capacitor / Gradle)
+desktop/node_modules/
+desktop/dist/
+desktop/.stage-build/
+desktop/.electron-zip-cache/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+
+# Signatures et secrets
+*.jks
+*.keystore
+.env
+.env.*
+
+# Journaux
+*.log
+npm-debug.log*

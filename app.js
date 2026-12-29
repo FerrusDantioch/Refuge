@@ -21,6 +21,26 @@ const racine = document.documentElement;
 /* Annonce un message aux lecteurs d'écran (invisible à l'œil). */
 function annoncer(texte) { $('#annonce').textContent = texte; }
 
+function copierObjet(valeur) {
+  return JSON.parse(JSON.stringify(valeur));
+}
+
+function signalerStockagePlein(message) {
+  const texte = message || "L'espace de stockage local est plein : ce changement n'a pas pu être enregistré. Pense à enregistrer une sauvegarde dans Réglages.";
+  const alerte = $('#alerte-stockage');
+  const zoneTexte = $('#alerte-stockage-texte');
+  if (alerte && zoneTexte) {
+    zoneTexte.textContent = texte;
+    alerte.classList.remove('masque');
+  }
+  annoncer(texte);
+}
+
+function masquerAlerteStockage() {
+  const alerte = $('#alerte-stockage');
+  if (alerte) alerte.classList.add('masque');
+}
+
 /* Remplit un conteneur avec un unique <small> sans recourir à innerHTML. */
 function ecrireSmall(selecteur, texte) {
   const zone = $(selecteur);
@@ -32,24 +52,15 @@ function ecrireSmall(selecteur, texte) {
 
 
 /* ============================================================
-   1. RÉGLAGES — conservés dans le téléphone (localStorage)
+   1. RÉGLAGES — conservés localement via RefugeStockage
    ============================================================ */
 
-const MESSAGE_SMS_DEFAUT =
-  "Je fais une crise d'autisme, je ne peux pas parler. J'ai besoin d'aide. " +
-  "Peux-tu m'appeler ou venir me rejoindre ?\n\n[Position]";
+const MESSAGE_SMS_DEFAUT = RefugeStockage.MESSAGE_SMS_DEFAUT;
+const MESSAGE_CARTE_DEFAUT = RefugeStockage.MESSAGE_CARTE_DEFAUT;
+const MESSAGE_CARTE_SANS_CONTACT = RefugeStockage.MESSAGE_CARTE_SANS_CONTACT;
 
-const MESSAGE_CARTE_DEFAUT =
-  "Je fais une crise d'autisme, je ne peux pas parler.\n\n" +
-  "Merci de me laisser de l'espace, ou d'appeler [Contact] au [Numéro].";
-
-/* Le même message, quand aucun numéro n'est enregistré : voir messageAMontrer(). */
-const MESSAGE_CARTE_SANS_CONTACT =
-  "Je fais une crise d'autisme, je ne peux pas parler.\n\n" +
-  "Merci de me laisser de l'espace.";
-
-/* Les phrases courtes de « Montrer un message ». Elles s'adressent aux
-   gens autour : elles gardent le « vous », comme le message affiché. */
+/* Les phrases courtes de « Montrer un message » s'adressent aux
+   personnes autour, comme le message affiché. */
 const PHRASES_DEFAUT = [
   'Oui',
   'Non',
@@ -62,52 +73,41 @@ const PHRASES_DEFAUT = [
 
 /* Les gammes de couleurs proposées dans Réglages : « refuge » est la gamme
    d'origine, les autres sont celles de Cap (voir styles.css). */
-const PALETTES = ['refuge', 'bleu', 'sauge', 'lavande', 'sable', 'peche', 'miel', 'rose'];
+const PALETTES = RefugeStockage.PALETTES;
+const REGLAGES_DEFAUT = RefugeStockage.reglagesDefaut();
 
-const REGLAGES_DEFAUT = {
-  nom: '',
-  tel: '',
-  messageSms: MESSAGE_SMS_DEFAUT,
-  messageCarte: MESSAGE_CARTE_DEFAUT,
-  themeClair: false,
-  bouclierAuDemarrage: false,
-  ecranAllume: false,
-  echelle: 1,
-  aideOuvreSms: true,
-  aideActiveBouclier: false,
-  aideJointPosition: false,   /* éteint par défaut : voir section POSITION */
-  rythme: 'coherence',
-  dureeRespi: 3,
-  palette: 'refuge',
-  phrases: PHRASES_DEFAUT,
-  declencheursPerso: '',     /* un par ligne, comme les phrases */
-  /* Mes proches et leurs messages préparés (section 11 bis) :
-     [{ id, nom, tel, messages: [{ id, texte }] }]. Ne jamais modifier ce
-     tableau-ci : chargerReglages() en fabrique toujours une copie. */
-  contacts: []
-};
-
-let reglages = { ...REGLAGES_DEFAUT };
+let reglages = RefugeStockage.reglagesDefaut();
+let dernierReglagesValide = RefugeStockage.reglagesDefaut();
 
 function chargerReglages() {
-  try {
-    const brut = localStorage.getItem('refuge.reglages');
-    if (brut) reglages = { ...REGLAGES_DEFAUT, ...JSON.parse(brut) };
-  } catch (e) {
-    /* Si la lecture échoue, on repart des valeurs par défaut :
-       l'application doit toujours démarrer, quoi qu'il arrive. */
-    console.warn('Réglages illisibles, valeurs par défaut utilisées.', e);
-  }
-  /* Une liste neuve, vérifiée : jamais celle de REGLAGES_DEFAUT. */
+  reglages = RefugeStockage.chargerReglages();
   reglages.contacts = nettoyerContacts(reglages.contacts) || [];
+  dernierReglagesValide = copierObjet(reglages);
 }
 
 function sauverReglages() {
-  try {
-    localStorage.setItem('refuge.reglages', JSON.stringify(reglages));
-  } catch (e) {
-    console.warn('Impossible de sauvegarder les réglages.', e);
-  }
+  const precedent = copierObjet(dernierReglagesValide);
+  const cible = copierObjet(reglages);
+  dernierReglagesValide = cible;
+  return RefugeStockage.sauverReglages(cible).then((ok) => {
+    if (!ok) {
+      dernierReglagesValide = precedent;
+      reglages = precedent;
+      appliquerTheme();
+      if (typeof synchroniserChampsReglages === 'function') synchroniserChampsReglages();
+      signalerStockagePlein();
+      return false;
+    }
+    masquerAlerteStockage();
+    return true;
+  }, () => {
+    dernierReglagesValide = precedent;
+    reglages = precedent;
+    appliquerTheme();
+    if (typeof synchroniserChampsReglages === 'function') synchroniserChampsReglages();
+    signalerStockagePlein();
+    return false;
+  });
 }
 
 /* Remplace [Contact] et [Numéro] par les vraies valeurs.
@@ -337,17 +337,25 @@ window.addEventListener('popstate', () => {
 /* ============================================================
    4. APPEL À L'AIDE
    ------------------------------------------------------------
-   IMPORTANT — limite du web, expliquée honnêtement :
-   aucune application web (PWA) ne peut envoyer un SMS toute seule
-   en arrière-plan. Le navigateur l'interdit, pour éviter les abus.
+   IMPORTANT — limite expliquée honnêtement :
+   Refuge n'envoie jamais un SMS tout seul en arrière-plan : le système
+   l'interdit, pour éviter les abus.
    Ce que l'on peut faire, et que fait Refuge : ouvrir l'application
-   SMS du téléphone avec le destinataire ET le texte déjà remplis.
+   SMS de l'appareil avec le destinataire ET le texte déjà remplis.
    Il ne reste qu'un seul geste : appuyer sur « Envoyer ».
    ============================================================ */
 
 function numeroPropre(tel) {
   /* On ne garde que les chiffres et un éventuel + en tête. */
   return (tel || '').replace(/[^\d+]/g, '');
+}
+
+function ouvrirSchemaExterne(url) {
+  if (OmniEnv.estDesktop()) {
+    OmniEnv.ouvrirLienExterne(url).catch(() => {});
+    return;
+  }
+  window.location.href = url;
 }
 
 /* ------------------------------------------------------------
@@ -358,8 +366,8 @@ function numeroPropre(tel) {
 
    1. L'autorisation de localisation n'est JAMAIS demandée pendant une
       crise. Une boîte de dialogue système qui surgit, du texte à lire,
-      un appui de travers sur « Bloquer » — et la fonction est morte pour
-      de bon, avec un réglage de navigateur introuvable pour la rallumer.
+      un appui de travers sur « Bloquer » — et la fonction est bloquée
+      avec un réglage système difficile à retrouver.
       Elle se demande donc à froid, depuis l'onglet Réglages. Si elle
       n'est pas déjà accordée au moment de la crise, on renonce en
       silence : un SMS sans position vaut mieux qu'une fenêtre de plus.
@@ -482,7 +490,7 @@ const position = {
 };
 
 /* Le texte joint au SMS. Lien OpenStreetMap : pas de compte, pas de
-   traceur, et il s'ouvre dans n'importe quel navigateur. Le niveau de
+   traceur, et il s'ouvre facilement sur tout appareil. Le niveau de
    zoom suit la précision réelle — inutile de faire croire au mètre près
    quand le point vaut 500 m. La précision et l'heure du relevé sont
    écrites en clair : un contact qui cherche doit savoir à quel point il
@@ -515,9 +523,9 @@ function corpsSms() {
 
 function ouvrirSms() {
   const tel = numeroPropre(reglages.tel);
-  /* La forme « sms:numéro?body=texte » est celle comprise par Android. */
+  /* La forme « sms:numéro?body=texte » est celle comprise par Android et Messages. */
   const url = 'sms:' + tel + '?body=' + encodeURIComponent(corpsSms());
-  window.location.href = url;
+  ouvrirSchemaExterne(url);
 }
 
 /* La ligne de transparence, sur la carte : la personne voit ce qui va
@@ -564,10 +572,10 @@ function majLignePosition() {
 
 /* La carte de communication a deux usages opposés, donc deux apparences :
 
-   - « J'ai besoin d'aide » : elle est POUR VOUS. Elle affiche le message et
+   - « J'ai besoin d'aide » : elle est POUR TOI. Elle affiche le message et
      les deux actions possibles, envoyer le SMS et appeler.
-   - « Montrer un message » : elle est POUR LES AUTRES. Vous tendez votre
-     téléphone à quelqu'un : aucune action n'y figure, personne ne peut
+   - « Montrer un message » : elle est POUR LES AUTRES. Tu tends ton
+     appareil à quelqu'un : aucune action n'y figure, personne ne peut
      déclencher un appel par mégarde. */
 function nettoyerCarteSos() {
   const carte = $('#carte-sos');
@@ -639,8 +647,8 @@ function afficherCarteSos(avecActions, depuis) {
    l'instant qui suit l'appui du doigt. Une version précédente attendait
    400 ms pour laisser la carte s'afficher d'abord — et Android refusait
    l'ouverture, silencieusement. Un bouton explicite est non seulement
-   fiable, il est aussi plus juste : vous voyez le message avant qu'il
-   parte, et rien ne s'envoie sans que vous l'ayez décidé. */
+   fiable, il est aussi plus juste : tu vois le message avant qu'il
+   parte, et rien ne s'envoie sans que tu l'aies décidé. */
 $('#btn-aide').addEventListener('click', (e) => {
   const bouton = e.currentTarget;
   if (reglages.aideActiveBouclier && !bouclierActif) activerBouclier(true);
@@ -721,7 +729,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) position.arreterVeille();
 });
 $('#sos-appeler').addEventListener('click', () => {
-  window.location.href = 'tel:' + numeroPropre(reglages.tel);
+  ouvrirSchemaExterne('tel:' + numeroPropre(reglages.tel));
 });
 
 /* Éclaircir la carte le temps de la montrer à quelqu'un.
@@ -748,7 +756,7 @@ $('#btn-respirer-vite').addEventListener('click', () => {
    ------------------------------------------------------------
    Ce n'est pas un clavier d'urgence, c'est de quoi savoir à
    l'avance. Le besoin d'anticipation est fort : connaître déjà qui
-   répond, ce qu'on vous demandera et si c'est gratuit enlève une
+   répond, ce qu'on te demandera et si c'est gratuit enlève une
    inconnue le jour où ça compte. D'où le texte qui accompagne
    chaque numéro plutôt qu'une simple liste de chiffres.
 
@@ -794,7 +802,7 @@ $('#urgences-fermer').addEventListener('click', () => ouvrirUrgences(false));
    ouvrir Messages n'engage rien, le texte reste à écrire et à envoyer. */
 $$('#carte-urgences button[data-sms]').forEach((b) => {
   b.addEventListener('click', () => {
-    window.location.href = 'sms:' + b.dataset.sms;
+    ouvrirSchemaExterne('sms:' + b.dataset.sms);
   });
 });
 
@@ -807,143 +815,33 @@ $$('#carte-urgences button[data-appel]').forEach((b) => {
       minuteurUrgences = setTimeout(desarmerUrgences, 5000);
       return;
     }
-    window.location.href = 'tel:' + b.dataset.appel;
+    ouvrirSchemaExterne('tel:' + b.dataset.appel);
   });
 });
 
 
 /* ============================================================
-   5. JOURNAL DE CRISES — base de données locale (IndexedDB)
+   5. JOURNAL DE CRISES — stockage local via RefugeStockage
    ------------------------------------------------------------
-   IndexedDB est l'« armoire à dossiers » du navigateur : elle vit
-   sur le téléphone, hors ligne, et rien n'en sort jamais.
+   Les crises, le protocole, les liens et les notes vocales passent
+   par RefugeStockage (fichiers atomiques PC, stockage privé Android,
+   ou base locale dédiée). Rien ne quitte jamais l'appareil.
    ============================================================ */
 
 const BDD = {
-  base: null,
-
-  /* ------------------------------------------------------------
-     MIGRATION v1 → v2, sans perte de données
-     ------------------------------------------------------------
-     IndexedDB fonctionne par numéro de version. La v1 de Refuge ne
-     connaissait qu'un seul tiroir : « crises ». La v2 en ajoute deux,
-     « protocole » et « liens ». La v3 ajoute « notesVocales ».
-
-     La règle d'or est ici : on n'ouvre JAMAIS un tiroir existant pour
-     le recréer. onupgradeneeded ne crée que ce qui manque
-     (objectStoreNames.contains). Un journal écrit avec la v1 est donc
-     retrouvé intact après la mise à jour — le navigateur se contente
-     d'ajouter les deux tiroirs vides à côté.
-
-     Conséquence pratique : si vous ajoutez un jour un troisième tiroir,
-     montez VERSION_BDD d'un cran et ajoutez un bloc « if (!contains) »
-     ci-dessous. Ne touchez pas aux blocs déjà écrits.
-     ------------------------------------------------------------ */
-
-  ouvrir() {
-    return new Promise((resoudre, rejeter) => {
-      const demande = indexedDB.open('refuge', 3);
-
-      demande.onupgradeneeded = () => {
-        const b = demande.result;
-
-        /* v1 — le journal de crises. Recréé seulement s'il n'existe pas
-           (première installation) : sinon, on n'y touche pas. */
-        if (!b.objectStoreNames.contains('crises')) {
-          const magasin = b.createObjectStore('crises', { keyPath: 'id', autoIncrement: true });
-          magasin.createIndex('parDate', 'ts');
-        }
-
-        /* v2 — le protocole. Un seul enregistrement, rangé sous la clé
-           'moi' : pas de keyPath, la clé est donnée à l'écriture. */
-        if (!b.objectStoreNames.contains('protocole')) {
-          b.createObjectStore('protocole');
-        }
-
-        /* v2 — les liens apaisants, numérotés automatiquement. */
-        if (!b.objectStoreNames.contains('liens')) {
-          b.createObjectStore('liens', { keyPath: 'id', autoIncrement: true });
-        }
-
-        /* v3 — les notes vocales du journal. Une note par entrée, rangée
-           sous le numéro (id) de l'entrée : pas de keyPath. L'entrée
-           elle-même, dans « crises », n'est pas modifiée. */
-        if (!b.objectStoreNames.contains('notesVocales')) {
-          b.createObjectStore('notesVocales');
-        }
-      };
-
-      /* Un autre onglet de Refuge, resté ouvert sur l'ancienne version,
-         peut bloquer la mise à jour. On le dit clairement plutôt que
-         d'attendre sans fin. */
-      demande.onblocked = () => {
-        console.warn('Mise à jour de la base bloquée : ferme les autres onglets de Refuge.');
-      };
-
-      demande.onsuccess = () => { BDD.base = demande.result; resoudre(BDD.base); };
-      demande.onerror = () => rejeter(demande.error);
-    });
-  },
-
-  /* Une seule petite mécanique pour tous les tiroirs. Si la base n'a pas
-     pu s'ouvrir, on rejette proprement : l'appelant affiche un message
-     plutôt que de planter. */
-  operation(tiroir, mode, action) {
-    return new Promise((resoudre, rejeter) => {
-      if (!BDD.base) { rejeter(new Error('Base locale indisponible')); return; }
-      try {
-        const t = BDD.base.transaction(tiroir, mode);
-        const r = action(t.objectStore(tiroir));
-        t.oncomplete = () => resoudre(r && r.result);
-        t.onerror = () => rejeter(t.error);
-      } catch (e) { rejeter(e); }
-    });
-  },
-
-  /* --- Journal de crises (inchangé depuis la v1) --- */
-  ajouter(entree) { return BDD.operation('crises', 'readwrite', (m) => m.add(entree)); },
-  /* Supprimer une entrée supprime aussi sa note vocale, dans la même
-     transaction : jamais d'enregistrement orphelin. */
-  supprimer(id) {
-    return new Promise((resoudre, rejeter) => {
-      if (!BDD.base) { rejeter(new Error('Base locale indisponible')); return; }
-      try {
-        const t = BDD.base.transaction(['crises', 'notesVocales'], 'readwrite');
-        t.objectStore('crises').delete(id);
-        t.objectStore('notesVocales').delete(id);
-        t.oncomplete = () => resoudre();
-        t.onerror = () => rejeter(t.error);
-      } catch (e) { rejeter(e); }
-    });
-  },
-  /* put() remplace l'entrée qui porte le même id : c'est ainsi qu'on
-     complète une crise notée rapidement. Aucun changement de tiroir. */
-  modifier(entree) { return BDD.operation('crises', 'readwrite', (m) => m.put(entree)); },
-  tout()          { return BDD.operation('crises', 'readonly',  (m) => m.getAll()); },
-
-  /* --- Protocole : un unique enregistrement --- */
-  lireProtocole()      { return BDD.operation('protocole', 'readonly',  (m) => m.get('moi')); },
-  ecrireProtocole(val) { return BDD.operation('protocole', 'readwrite', (m) => m.put(val, 'moi')); },
-
-  /* --- Liens apaisants --- */
-  liensTout()        { return BDD.operation('liens', 'readonly',  (m) => m.getAll()); },
-  liensAjouter(l)    { return BDD.operation('liens', 'readwrite', (m) => m.add(l)); },
-  liensSupprimer(id) { return BDD.operation('liens', 'readwrite', (m) => m.delete(id)); },
-
-  /* --- Notes vocales : { audio (Blob), type, duree (secondes), ts } --- */
-  voixLire(id)          { return BDD.operation('notesVocales', 'readonly',  (m) => m.get(id)); },
-  voixEcrire(id, note)  { return BDD.operation('notesVocales', 'readwrite', (m) => m.put(note, id)); },
-  voixSupprimer(id)     { return BDD.operation('notesVocales', 'readwrite', (m) => m.delete(id)); },
-  /* La durée de chaque note, par numéro d'entrée, sans lire le son. */
-  voixDurees() {
-    const durees = new Map();
-    return BDD.operation('notesVocales', 'readonly', (m) => {
-      m.openCursor().onsuccess = (e) => {
-        const c = e.target.result;
-        if (c) { durees.set(c.key, c.value.duree); c.continue(); }
-      };
-    }).then(() => durees);
-  }
+  ajouter(entree)    { return RefugeStockage.ajouterCrise(entree); },
+  supprimer(id)      { return RefugeStockage.supprimerCrise(id); },
+  modifier(entree)   { return RefugeStockage.modifierCrise(entree); },
+  tout()             { return RefugeStockage.lireCrises(); },
+  lireProtocole()    { return Promise.resolve(RefugeStockage.chargerProtocole()); },
+  ecrireProtocole(v) { return RefugeStockage.ecrireProtocole(v); },
+  liensTout()        { return RefugeStockage.lireLiens(); },
+  liensAjouter(l)    { return RefugeStockage.ajouterLien(l); },
+  liensSupprimer(id) { return RefugeStockage.supprimerLien(id); },
+  voixLire(id)       { return RefugeStockage.voixLire(id); },
+  voixEcrire(id, n)  { return RefugeStockage.voixEcrire(id, n); },
+  voixSupprimer(id)  { return RefugeStockage.voixSupprimer(id); },
+  voixDurees()       { return RefugeStockage.voixDurees(); }
 };
 
 /* --- État du formulaire d'ajout --- */
@@ -1419,14 +1317,6 @@ function afficherBilan(liste) {
 
 /* --- Export des données --- */
 
-function telecharger(nomFichier, contenu, type) {
-  const lien = document.createElement('a');
-  lien.href = URL.createObjectURL(new Blob([contenu], { type }));
-  lien.download = nomFichier;
-  lien.click();
-  setTimeout(() => URL.revokeObjectURL(lien.href), 2000);
-}
-
 $('#btn-export-csv').addEventListener('click', async () => {
   let liste;
   try {
@@ -1445,12 +1335,21 @@ $('#btn-export-csv').addEventListener('click', async () => {
     (c.declencheurs || []).join(' / '),
     (c.note || '').replace(/\n/g, ' ')
   ]));
-  /* Le caractère invisible en tête (BOM) indique à Excel que le fichier
+  /* Le caractère invisible en tête (BOM) indique aux tableurs que le fichier
      est en UTF-8 : sans lui, les accents s'affichent de travers. */
   const csv = '﻿' + lignes
     .map((l) => l.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(';'))
     .join('\n');
-  telecharger('journal-refuge.csv', csv, 'text/csv;charset=utf-8');
+  try {
+    const res = await OmniEnv.exporterFichierTexte(csv, 'journal-refuge.csv', 'text/csv;charset=utf-8');
+    if (res && res.canceled) return;
+    annoncer('Export CSV enregistré.');
+  } catch (err) {
+    console.error(err);
+    const texte = "L'export CSV a échoué.";
+    messageJournal(texte);
+    annoncer(texte);
+  }
 });
 
 /* La sauvegarde complète (journal, protocole, liens, réglages) est
@@ -1485,9 +1384,9 @@ $('#btn-export-json').addEventListener('click', () => enregistrerSauvegarde(mess
 
 const DUREE_MAX_VOIX = 5 * 60;   /* en secondes */
 
-/* Les formats, du préféré au moins bon : Chrome prend le premier,
-   Safari le format mp4. À 32 kbit/s, une voix reste claire et 5 minutes
-   tiennent dans environ 1,2 Mo. */
+/* Les formats, du préféré au moins courant : Opus en conteneur WebM/OGG
+   est choisi en priorité, sinon MP4. À 32 kbit/s, une voix reste claire
+   et 5 minutes tiennent dans environ 1,2 Mo. */
 const FORMATS_VOIX = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
 
 const voix = {
@@ -1564,9 +1463,13 @@ function preparerVoix(id) {
 function texteErreurMicro(err) {
   const nom = err && err.name;
   if (nom === 'NotAllowedError' || nom === 'SecurityError' || nom === 'PermissionDeniedError') {
+    if (OmniEnv.estDesktop()) {
+      return "Refuge n'a pas accès au micro sur ce PC. Ce n'est pas grave : tu peux écrire ta note à la place. "
+        + "Si tu changes d'avis, autorise le micro pour les applications de bureau dans les paramètres de confidentialité Windows.";
+    }
     return "Refuge n'a pas accès au micro. Ce n'est pas grave : tu peux écrire ta note à la place. "
-      + 'Si tu changes d\'avis, autorise le micro pour Refuge dans les réglages de Chrome '
-      + '(Paramètres des sites, puis Micro).';
+      + "Si tu changes d'avis, autorise le micro pour Refuge dans les paramètres de ton appareil "
+      + '(Applications › Refuge › Autorisations › Micro).';
   }
   if (nom === 'NotFoundError' || nom === 'OverconstrainedError' || nom === 'DevicesNotFoundError') {
     return "Aucun micro n'a été trouvé sur cet appareil. Tu peux écrire ta note à la place.";
@@ -1583,7 +1486,7 @@ async function commencerEnregistrement() {
   messageVoix('');
   arreterLecture();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-    messageVoix("Ce navigateur ne sait pas enregistrer le son. Tu peux écrire ta note à la place.");
+    messageVoix("Cet appareil ne sait pas enregistrer le son. Tu peux écrire ta note à la place.");
     return;
   }
 
@@ -2045,12 +1948,26 @@ function majEtatPosition(texte) {
 
 function afficherEtatPosition() {
   if (!position.disponible()) {
-    majEtatPosition('Ce téléphone ne permet pas à Refuge de connaître sa '
-      + 'position : la fonction est indisponible.');
+    majEtatPosition(OmniEnv.estDesktop()
+      ? 'Ce PC ne permet pas à Refuge de connaître sa position : la fonction est indisponible.'
+      : 'Cet appareil ne permet pas à Refuge de connaître sa position : la fonction est indisponible.');
     return;
   }
   if (!reglages.aideJointPosition) {
     majEtatPosition('Éteint : aucune position ne sera jointe à tes SMS.');
+    return;
+  }
+  if (OmniEnv.estDesktop()) {
+    position.etatAutorisation().then((autorisation) => {
+      if (autorisation === 'granted') {
+        majEtatPosition('Autorisation accordée. Tout est prêt.');
+      } else if (autorisation === 'denied') {
+        majEtatPosition("La localisation est refusée à Refuge sur ce PC : rien ne sera joint. "
+          + 'Autorise la localisation dans les paramètres Windows si tu souhaites l\'activer, puis touche « Tester ma position ».');
+      } else {
+        majEtatPosition("Autorisation pas encore accordée. Touche « Tester ma position » : c'est le bon moment pour le faire, au calme.");
+      }
+    });
     return;
   }
   position.etatAutorisation().then((autorisation) => {
@@ -2058,9 +1975,8 @@ function afficherEtatPosition() {
       majEtatPosition('Autorisation accordée. Tout est prêt.');
     } else if (autorisation === 'denied') {
       majEtatPosition("La localisation est refusée à Refuge : rien ne sera "
-        + "joint. Autorise-la dans les réglages du téléphone : Applications "
-        + "› Refuge › Autorisations › Position (dans Chrome : réglages du "
-        + "site). Puis touche « Tester ma position ».");
+        + "joint. Autorise-la dans les paramètres de l'appareil (Applications "
+        + '› Refuge › Autorisations › Position), puis touche « Tester ma position ».');
     } else {
       majEtatPosition("Autorisation pas encore accordée. Touche « Tester ma "
         + "position » : c'est le bon moment pour le faire, au calme.");
@@ -2089,14 +2005,18 @@ function testerPosition() {
         reglages.aideJointPosition = false;
         $('#r-position').checked = false;
         sauverReglages();
-        majEtatPosition("Autorisation refusée : la fonction vient d'être "
-          + "éteinte. Pour la rallumer, autorise la localisation dans les "
-          + "réglages du téléphone : Applications › Refuge › Autorisations › "
-          + "Position (dans Chrome : réglages du site), puis retouche "
-          + "l'interrupteur.");
+        if (OmniEnv.estDesktop()) {
+          majEtatPosition("Autorisation refusée : la fonction vient d'être éteinte. "
+            + "Vérifie les paramètres de localisation Windows si tu souhaites l'activer, puis retouche l'interrupteur.");
+        } else {
+          majEtatPosition("Autorisation refusée : la fonction vient d'être "
+            + "éteinte. Pour la rallumer, autorise la localisation dans les "
+            + "paramètres de l'appareil (Applications › Refuge › Autorisations › "
+            + "Position), puis retouche l'interrupteur.");
+        }
       } else if (err.code === err.POSITION_UNAVAILABLE) {
         majEtatPosition("Position indisponible. Vérifie que la localisation "
-          + "du téléphone est allumée, puis réessaie.");
+          + "de l'appareil est allumée, puis réessaie.");
       } else {
         majEtatPosition("Trop long pour trouver un point. À l'intérieur d'un "
           + "bâtiment c'est fréquent : réessaie près d'une fenêtre, ou dehors.");
@@ -2114,7 +2034,53 @@ function majBoutonAide() {
   $('#rappel-reglages').classList.toggle('masque', !!numeroPropre(reglages.tel));
 }
 
+let reglagesInitialises = false;
+
+function synchroniserChampsReglages() {
+  const champs = [
+    ['#r-nom', 'nom'],
+    ['#r-tel', 'tel'],
+    ['#r-message', 'messageSms'],
+    ['#r-carte', 'messageCarte'],
+    ['#r-phrases', 'phrases'],
+    ['#r-declencheurs', 'declencheursPerso']
+  ];
+  champs.forEach(([idChamp, cle]) => {
+    const el = $(idChamp);
+    if (el) el.value = reglages[cle] || '';
+  });
+
+  const cases = [
+    ['#r-theme-clair', 'themeClair'],
+    ['#r-bouclier-demarrage', 'bouclierAuDemarrage'],
+    ['#r-ecran-allume', 'ecranAllume'],
+    ['#r-ouvrir-sms', 'aideOuvreSms'],
+    ['#r-bouclier-auto', 'aideActiveBouclier'],
+    ['#r-position', 'aideJointPosition']
+  ];
+  cases.forEach(([idChamp, cle]) => {
+    const el = $(idChamp);
+    if (el) el.checked = !!reglages[cle];
+  });
+
+  const marquer = (groupe, attribut, valeur) => {
+    $$('#' + groupe + ' button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset[attribut] == valeur));
+    });
+  };
+  marquer('choix-taille', 'echelle', reglages.echelle);
+  marquer('choix-palette', 'palette', reglages.palette);
+  marquer('choix-rythme', 'preset', reglages.rythme);
+  marquer('choix-duree', 'min', reglages.dureeRespi);
+  ecrireSmall('#desc-rythme', RYTHMES[reglages.rythme].description);
+  afficherEtatPosition();
+}
+
 function initReglages() {
+  synchroniserChampsReglages();
+  if (reglagesInitialises) return;
+  reglagesInitialises = true;
+
   lierTexte('#r-nom', 'nom');
   lierTexte('#r-tel', 'tel');
   lierTexte('#r-message', 'messageSms');
@@ -2135,7 +2101,6 @@ function initReglages() {
     else afficherEtatPosition();
   });
   $('#btn-tester-position').addEventListener('click', testerPosition);
-  afficherEtatPosition();
 
   choixUnique('choix-taille', (b) => {
     reglages.echelle = Number(b.dataset.echelle);
@@ -2164,27 +2129,6 @@ function initReglages() {
     sauverReglages();
     annoncer("Textes d'origine rétablis.");
   });
-
-  /* --- Pourquoi il n'y a pas de bouton « choisir dans mes contacts » ---
-     Le web sait demander à Android d'ouvrir la liste des contacts
-     (Contact Picker API). Testé sur Redmi / HyperOS : le système rejette la
-     demande sans explication, quoi que fasse le code. Un raccourci qui
-     échoue une fois sur deux n'a pas sa place dans un outil de crise, et la
-     saisie à la main ne prend que trente secondes, une seule fois.
-     Le bouton reste dans index.html, masqué : si un jour vous changez de
-     téléphone, il suffira de rétablir ce bloc pour le réactiver. */
-
-  /* On coche les boutons correspondant aux valeurs enregistrées. */
-  const marquer = (groupe, attribut, valeur) => {
-    $$('#' + groupe + ' button').forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset[attribut] == valeur));
-    });
-  };
-  marquer('choix-taille', 'echelle', reglages.echelle);
-  marquer('choix-palette', 'palette', reglages.palette);
-  marquer('choix-rythme', 'preset', reglages.rythme);
-  marquer('choix-duree', 'min', reglages.dureeRespi);
-  ecrireSmall('#desc-rythme', RYTHMES[reglages.rythme].description);
 }
 
 
@@ -2192,25 +2136,25 @@ function initReglages() {
    9. MON PROTOCOLE — « voici ce qui m'aide »
    ------------------------------------------------------------
    Une liste de cases à cocher, rangée par thèmes. Rien ici n'est une
-   consigne médicale : ce sont VOS phrases, à la première personne,
-   destinées aux gens qui seront autour de vous quand parler devient
+   consigne médicale : ce sont TES phrases, à la première personne,
+   destinées aux gens qui seront autour de toi quand parler devient
    impossible. Elles informent, elles ne prescrivent pas.
 
    POUR AJOUTER UNE PROPOSITION PLUS TARD
    --------------------------------------
-   Ajoutez une ligne { id: '…', texte: '…' } dans le thème voulu,
+   Ajoute une ligne { id: '…', texte: '…' } dans le thème voulu,
    ci-dessous. C'est tout : l'écran et la carte se mettent à jour
    tout seuls.
 
-   L'« id » est l'étiquette qui sert à retenir votre choix dans la
+   L'« id » est l'étiquette qui sert à retenir ton choix dans la
    base. Trois règles :
      • il doit être unique dans toute la liste ;
-     • écrivez-le en minuscules, sans accent ni espace ;
-     • ne modifiez JAMAIS l'id d'une proposition déjà en place —
+     • écris-le en minuscules, sans accent ni espace ;
+     • ne modifie JAMAIS l'id d'une proposition déjà en place —
        sinon la case correspondante se décocherait toute seule.
-   Le texte, lui, peut être réécrit quand vous voulez.
+   Le texte, lui, peut être réécrit quand tu veux.
 
-   Pour créer un thème entier, copiez un bloc { id, titre, aide,
+   Pour créer un thème entier, copie un bloc { id, titre, aide,
    propositions: [...] } complet : un nouvel encadré apparaîtra, avec
    son propre champ libre.
    ============================================================ */
@@ -2431,8 +2375,8 @@ function emotionsDefaut() {
 
 const monteVide = () => ({ coches: [], libres: {} });
 
-/* Ce que Refuge retient de vos choix. « coches » est une liste d'id,
-   « libres » vos propres lignes, thème par thème, et « fond » le fond
+/* Ce que Refuge retient de tes choix. « coches » est une liste d'id,
+   « libres » tes propres lignes, thème par thème, et « fond » le fond
    choisi pour la carte image (voir section 10) : 'sombre' ou 'clair'.
    « monte » garde la partie « Quand je sens que ça monte », sur le même
    modèle (coches et lignes libres). « emotions » garde les procédures
@@ -2441,6 +2385,7 @@ let protocole = {
   coches: [], libres: {}, contactNom: '', contactTel: '', fond: 'sombre',
   monte: monteVide(), emotions: emotionsDefaut()
 };
+let dernierProtocoleValide = copierObjet(protocole);
 
 /* L'écriture dans la base est différée de quelques centièmes de seconde :
    taper dans un champ libre déclencherait sinon une écriture par lettre. */
@@ -2449,8 +2394,20 @@ let minuteurProtocole = null;
 function enregistrerProtocole(tout_de_suite) {
   clearTimeout(minuteurProtocole);
   const ecrire = () => {
-    BDD.ecrireProtocole({ ...protocole, maj: Date.now() })
-      .catch((e) => console.warn('Protocole non enregistré.', e));
+    const precedent = copierObjet(dernierProtocoleValide);
+    const cible = { ...copierObjet(protocole), maj: Date.now() };
+    dernierProtocoleValide = copierObjet(cible);
+    BDD.ecrireProtocole(cible)
+      .then(() => {
+        masquerAlerteStockage();
+      })
+      .catch((e) => {
+        console.warn('Protocole non enregistré.', e);
+        dernierProtocoleValide = precedent;
+        protocole = precedent;
+        afficherProtocole();
+        signalerStockagePlein();
+      });
   };
   if (tout_de_suite) ecrire();
   else minuteurProtocole = setTimeout(ecrire, 400);
@@ -2554,7 +2511,7 @@ function lignesLibres(idTheme) {
 }
 
 /* Toutes les lignes qui iront sur la carte, dans l'ordre des thèmes :
-   d'abord les propositions cochées, puis vos propres mots. */
+   d'abord les propositions cochées, puis tes propres mots. */
 function lignesProtocole() {
   const lignes = [];
   THEMES_PROTOCOLE.forEach((theme) => {
@@ -2772,26 +2729,21 @@ function initProtocole() {
     enregistrerProtocole(true);
   });
 
-  /* Lecture de ce qui était déjà enregistré. En cas d'échec (base
-     indisponible), l'écran reste utilisable : il est simplement vide. */
-  BDD.lireProtocole()
-    .then((enregistre) => {
-      if (enregistre) {
-        protocole = {
-          coches: Array.isArray(enregistre.coches) ? enregistre.coches : [],
-          libres: enregistre.libres || {},
-          contactNom: enregistre.contactNom || '',
-          contactTel: enregistre.contactTel || '',
-          fond: enregistre.fond === 'clair' ? 'clair' : 'sombre',
-          monte: nettoyerMonte(enregistre.monte) || monteVide(),
-          /* Absent (protocole enregistré avant cette version) : les
-             exemples de départ. */
-          emotions: nettoyerEmotions(enregistre.emotions) || emotionsDefaut()
-        };
-      }
-      afficherProtocole();
-    })
-    .catch((e) => { console.warn('Protocole illisible.', e); afficherProtocole(); });
+  /* Lecture de ce qui était déjà enregistré via RefugeStockage. */
+  const enregistre = RefugeStockage.chargerProtocole();
+  if (enregistre) {
+    protocole = {
+      coches: Array.isArray(enregistre.coches) ? enregistre.coches : [],
+      libres: enregistre.libres || {},
+      contactNom: enregistre.contactNom || '',
+      contactTel: enregistre.contactTel || '',
+      fond: enregistre.fond === 'clair' ? 'clair' : 'sombre',
+      monte: nettoyerMonte(enregistre.monte) || monteVide(),
+      emotions: nettoyerEmotions(enregistre.emotions) || emotionsDefaut()
+    };
+    dernierProtocoleValide = copierObjet(protocole);
+  }
+  afficherProtocole();
 }
 
 
@@ -2807,10 +2759,10 @@ function initProtocole() {
 
    Les cases cochées pendant une crise ne sont PAS dans le protocole :
    elles ne servent que le temps de la crise. Elles sont gardées à part
-   (localStorage), pour survivre si le téléphone ferme Refuge pendant
+   dans RefugeStockage, pour survivre si l'appareil ferme Refuge pendant
    qu'on envoie un SMS. Elles restent cochées toute la journée en cours,
    sauf si la personne les décoche, et repartent à zéro le lendemain
-   (minuit, heure du téléphone). Elles ne partent pas dans la sauvegarde.
+   (minuit, heure de l'appareil). Elles ne partent pas dans la sauvegarde.
    ============================================================ */
 
 const MAX_EMOTIONS = 10;
@@ -2887,24 +2839,20 @@ function deuxAppuis(bouton, texteConfirmer, action) {
 
 /* --- Les cases cochées pendant la crise --- */
 
-const CLE_COCHES_EMOTIONS = 'refuge.emotionsCoches';
-
-/* La date du jour sur le téléphone, par exemple « 2026-10-29 ». */
+/* La date du jour sur l'appareil, par exemple « 2026-10-29 ». */
 const aujourdhui = () => maintenantLocal().slice(0, 10);
 
 /* { idEmotion: [idEtape, …] }, ou {} si rien, ou si c'était un autre jour. */
 function lireCochesEmotions() {
   try {
-    const d = JSON.parse(localStorage.getItem(CLE_COCHES_EMOTIONS));
+    const d = RefugeStockage.chargerEmotionsCoches();
     if (d && d.coches && typeof d.coches === 'object' && d.jour === aujourdhui()) return d.coches;
   } catch (e) { /* rien */ }
   return {};
 }
 
 function ecrireCochesEmotions(coches) {
-  try {
-    localStorage.setItem(CLE_COCHES_EMOTIONS, JSON.stringify({ jour: aujourdhui(), coches: coches }));
-  } catch (e) { /* rien : les cases restent cochées à l'écran */ }
+  RefugeStockage.sauverEmotionsCoches({ jour: aujourdhui(), coches: coches }).catch(() => {});
 }
 
 /* --- L'écran plein « Ce que je ressens » --- */
@@ -3265,7 +3213,7 @@ deuxAppuis($('#r-emotions-defaut'), 'Confirmer : remplacer mes émotions par les
    10. LA CARTE POUR L'ÉCRAN VERROUILLÉ
    ------------------------------------------------------------
    On fabrique une image PNG portrait à partir des lignes cochées.
-   Posée en fond d'écran verrouillé, elle parle à votre place sans
+   Posée en fond d'écran verrouillé, elle parle à ta place sans
    qu'on ait à déverrouiller quoi que ce soit.
 
    Deux précautions inscrites dans le code :
@@ -3279,8 +3227,8 @@ deuxAppuis($('#r-emotions-defaut'), 'Confirmer : remplacer mes émotions par les
       et les notifications d'Android se posent par-dessus : du texte
       placé là serait illisible au moment où il compte.
 
-   Rien ne sort du téléphone : le dessin est fait par le navigateur,
-   et l'image reste dans l'appareil tant que vous ne la partagez pas.
+   Rien ne sort de l'appareil : le dessin est fait localement, et
+   l'image reste sur l'appareil tant que tu ne la partages pas.
    ============================================================ */
 
 const CARTE_IMAGE = {
@@ -3478,7 +3426,7 @@ function dessinerCarte(nomPalette) {
 let imageCarte = null;   /* { blob, url } */
 
 function nettoyerEcranCarte() {
-  /* On libère l'image de la mémoire du navigateur. */
+  /* On libère l'image de la mémoire locale. */
   if (imageCarte && imageCarte.url) URL.revokeObjectURL(imageCarte.url);
   imageCarte = null;
   $('#apercu-carte').textContent = '';
@@ -3564,13 +3512,16 @@ $('#carte-annuler').addEventListener('click', () => ouvrirEcranCarte(false));
 $('#carte-fermer').addEventListener('click', () => ouvrirEcranCarte(false));
 $('#carte-confirmer').addEventListener('click', fabriquerCarte);
 
-$('#carte-telecharger').addEventListener('click', () => {
+$('#carte-telecharger').addEventListener('click', async () => {
   if (!imageCarte) { annoncer("L'image n'est pas encore prête."); return; }
-  const lien = document.createElement('a');
-  lien.href = imageCarte.url;
-  lien.download = 'ma-carte-refuge.png';
-  lien.click();
-  annoncer('Image téléchargée.');
+  try {
+    const res = await OmniEnv.exporterFichierBinaire(imageCarte.blob, 'ma-carte-refuge.png', 'image/png');
+    if (res && res.canceled) return;
+    annoncer('Image téléchargée.');
+  } catch (err) {
+    console.error(err);
+    annoncer("L'image n'a pas pu être enregistrée.");
+  }
 });
 
 $('#carte-partager').addEventListener('click', () => {
@@ -3587,9 +3538,9 @@ $('#carte-partager').addEventListener('click', () => {
 /* ============================================================
    11. LIENS APAISANTS
    ------------------------------------------------------------
-   Vos playlists, livres audio, podcasts. Refuge n'en garde que le
+   Tes playlists, livres audio, podcasts. Refuge n'en garde que le
    nom et l'adresse, dans la base locale — il ne les ouvre jamais
-   tout seul et ne lit rien à votre place.
+   tout seul et ne lit rien à ta place.
 
    Trois garde-fous :
    • seules les adresses en https:// sont acceptées ;
@@ -3694,6 +3645,10 @@ async function afficherLiens() {
       clearTimeout(armeOuvrir);
       ouvrir.classList.remove('arme');
       ouvrir.textContent = 'Ouvrir';
+      if (OmniEnv.estDesktop()) {
+        OmniEnv.ouvrirLienExterne(lien.url).catch(() => {});
+        return;
+      }
       /* Nouvel onglet : Refuge reste ouvert derrière, tel quel.
          rel="noopener" empêche le site ouvert de toucher à Refuge. */
       const a = document.createElement('a');
@@ -3751,7 +3706,7 @@ $('#form-lien').addEventListener('submit', async (e) => {
   if (!nom) { refuser('Donne un nom à ce lien, pour le reconnaître plus tard.'); return; }
   if (!url) {
     refuser("L'adresse doit commencer par https:// — c'est la version "
-      + 'sécurisée du web. Copie-la depuis ton navigateur, avec le '
+      + 'sécurisée du web. Copie-la en entier avec le '
       + 'https:// du début.');
     return;
   }
@@ -3836,7 +3791,7 @@ const messagesRemplis = (c) => c.messages.filter((m) => m.texte.trim());
    forme de lien que le SMS d'urgence (ouvrirSms) : celle qu'Android
    comprend. Rien n'est envoyé : la personne touche « Envoyer » elle-même. */
 function ouvrirMessages(tel, texte) {
-  window.location.href = 'sms:' + numeroPropre(tel) + '?body=' + encodeURIComponent(texte);
+  ouvrirSchemaExterne('sms:' + numeroPropre(tel) + '?body=' + encodeURIComponent(texte));
 }
 
 /* Le bouton de l'accueil n'existe que s'il y a quelqu'un à qui écrire. */
@@ -4149,16 +4104,12 @@ $('#r-proche-reprendre').addEventListener('click', () => {
 /* ============================================================
    12. SAUVEGARDE ET RESTAURATION
    ------------------------------------------------------------
-   Tout ce que vous saisissez vit dans le navigateur (localStorage
-   pour les réglages, IndexedDB pour le reste). Si les « données du
-   site » sont effacées — nettoyage du cache, réinstallation,
-   nouveau téléphone —, tout part avec. Le seul rempart est un
-   fichier rangé dans le téléphone lui-même : on le fabrique ici,
-   et on sait le relire.
+   Toutes tes données vivent localement dans Refuge (via RefugeStockage).
+   Un fichier de sauvegarde JSON, rangé sur l'appareil, permet de tout
+   retrouver si tu changes d'appareil ou réinstalles l'application.
 
-   Le fichier ne quitte jamais l'appareil : il est copié de la
-   mémoire de Refuge vers le dossier Téléchargements, sans aucun
-   appel réseau.
+   Le fichier ne quitte jamais l'appareil : il est fabriqué et lu
+   directement sur l'appareil, sans aucun appel réseau.
 
    Restaurer n'efface rien de ce qui est déjà là :
      • les entrées du journal et les liens sont AJOUTÉS, sauf ceux
@@ -4166,15 +4117,12 @@ $('#r-proche-reprendre').addEventListener('click', () => {
      • le protocole et les réglages sont remplacés par ceux du
        fichier, seulement s'il les contient. Les sauvegardes faites
        avec les versions 1 et 2 n'avaient pas les réglages : on garde
-       alors ceux du téléphone.
+       alors ceux de l'appareil.
 
    Tout ce qui vient du fichier est vérifié champ par champ avant
-   d'être rangé : un fichier abîmé ou étranger ne doit jamais
-   empêcher Refuge de démarrer ensuite.
+   d'être rangé via RefugeSauvegarde : un fichier abîmé ou étranger
+   ne doit jamais empêcher Refuge de démarrer ensuite.
    ============================================================ */
-
-const CLE_DERNIERE_SAUVEGARDE = 'refuge.derniereSauvegarde';
-const CLE_APRES_RESTAURATION = 'refuge.apresRestauration';
 
 const FORMAT_JOUR = new Intl.DateTimeFormat('fr-FR', {
   day: 'numeric', month: 'long', year: 'numeric'
@@ -4188,11 +4136,10 @@ function messageSauvegarde(texte) {
 }
 
 function afficherDerniereSauvegarde() {
-  let ts = null;
-  try { ts = Number(localStorage.getItem(CLE_DERNIERE_SAUVEGARDE)) || null; } catch (e) { /* rien */ }
+  const ts = RefugeStockage.chargerDerniereSauvegarde();
   $('#derniere-sauvegarde small').textContent = ts
     ? 'Dernière sauvegarde : le ' + FORMAT_JOUR.format(new Date(ts)) + '.'
-    : "Aucune sauvegarde faite depuis ce téléphone pour l'instant.";
+    : "Aucune sauvegarde faite depuis cet appareil pour l'instant.";
 }
 
 async function enregistrerSauvegarde(notifier = messageSauvegarde) {
@@ -4216,125 +4163,40 @@ async function enregistrerSauvegarde(notifier = messageSauvegarde) {
   let nbVoix = 0;
   try { nbVoix = (await BDD.voixDurees()).size; } catch (e) { /* rien */ }
 
-  const donnees = {
-    app: 'refuge',
-    version: 3,
-    exporte: new Date().toISOString(),
-    reglages: reglages,
-    crises: crises,
-    protocole: protocole,
-    liens: liens
-  };
+  const nom = RefugeSauvegarde.nomFichier();
+  let res;
+  try {
+    res = await RefugeSauvegarde.exporter({
+      versionApplication: (typeof window !== 'undefined' && window.REFUGE_VERSION) ? window.REFUGE_VERSION : '2.3.0',
+      reglages: reglages,
+      crises: crises,
+      protocole: protocole,
+      liens: liens
+    }, nom);
+  } catch (err) {
+    console.error(err);
+    afficherMessage("La sauvegarde n'a pas pu être faite.");
+    annoncer('Sauvegarde impossible.');
+    return;
+  }
 
-  /* La date dans le nom permet de garder plusieurs sauvegardes côte à
-     côte sans qu'elles s'écrasent. */
-  const nom = 'sauvegarde-refuge-' + maintenantLocal().slice(0, 10) + '.json';
-  telecharger(nom, JSON.stringify(donnees, null, 2), 'application/json');
+  if (res && res.canceled) return;
 
-  try { localStorage.setItem(CLE_DERNIERE_SAUVEGARDE, String(Date.now())); } catch (e) { /* rien */ }
+  await RefugeStockage.sauverDerniereSauvegarde(Date.now());
   afficherDerniereSauvegarde();
-  let texte = 'Fichier « ' + nom + ' » créé dans tes Téléchargements. '
-    + 'Tu peux aussi le copier ailleurs (clé USB, ordinateur) pour plus de sûreté.';
+  const endroit = res && res.location ? res.location : nom;
+  let texte = 'Fichier « ' + nom + ' » enregistré (' + endroit + '). '
+    + 'Tu peux aussi le copier ailleurs (clé USB, autre support) pour plus de sûreté.';
   if (nbVoix) {
     texte += nbVoix > 1
-      ? ' Attention : tes ' + nbVoix + ' notes vocales ne sont pas dans ce fichier. Elles restent seulement sur ce téléphone.'
-      : " Attention : ta note vocale n'est pas dans ce fichier. Elle reste seulement sur ce téléphone.";
+      ? ' Attention : tes ' + nbVoix + ' notes vocales ne sont pas dans ce fichier. Elles restent seulement sur cet appareil.'
+      : " Attention : ta note vocale n'est pas dans ce fichier. Elle reste seulement sur cet appareil.";
   }
   afficherMessage(texte);
   annoncer('Sauvegarde enregistrée.' + (nbVoix ? ' Les notes vocales ne sont pas dedans.' : ''));
 }
 
 $('#btn-sauvegarder').addEventListener('click', () => enregistrerSauvegarde(messageSauvegarde));
-
-/* --- Vérification de ce qui vient du fichier --- */
-
-const nombreOuNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const texteOuVide  = (v) => (typeof v === 'string' ? v : '');
-
-function nettoyerCrise(c) {
-  if (!c || typeof c !== 'object') return null;
-  const ts = nombreOuNull(c.ts);
-  if (ts === null) return null;
-  return {
-    ts: ts,
-    duree: nombreOuNull(c.duree),
-    intensite: nombreOuNull(c.intensite),
-    declencheurs: Array.isArray(c.declencheurs)
-      ? c.declencheurs.filter((x) => typeof x === 'string')
-      : [],
-    note: texteOuVide(c.note)
-  };
-}
-
-function nettoyerLien(l) {
-  if (!l || typeof l !== 'object') return null;
-  const nom = texteOuVide(l.nom).trim();
-  const url = urlHttps(l.url);   /* toujours https:// uniquement */
-  if (!nom || !url) return null;
-  return { nom: nom, url: url, ajoute: nombreOuNull(l.ajoute) || Date.now() };
-}
-
-function nettoyerProtocole(p) {
-  const libres = {};
-  if (p.libres && typeof p.libres === 'object') {
-    Object.keys(p.libres).forEach((cle) => {
-      if (typeof p.libres[cle] === 'string') libres[cle] = p.libres[cle];
-    });
-  }
-  return {
-    coches: Array.isArray(p.coches) ? p.coches.filter((x) => typeof x === 'string') : [],
-    libres: libres,
-    contactNom: texteOuVide(p.contactNom),
-    contactTel: texteOuVide(p.contactTel),
-    fond: p.fond === 'clair' ? 'clair' : 'sombre',
-    /* null si le fichier date d'avant « Quand ça monte » (version 2.1) :
-       on garde alors ce qui est déjà sur le téléphone. */
-    monte: nettoyerMonte(p.monte),
-    /* null si le fichier date d'avant les procédures par émotion : on
-       garde alors celles du téléphone. */
-    emotions: nettoyerEmotions(p.emotions)
-  };
-}
-
-/* Seules les clés connues, avec le bon type, sont reprises. */
-function nettoyerReglages(r) {
-  const propre = {};
-  Object.keys(REGLAGES_DEFAUT).forEach((cle) => {
-    if (typeof r[cle] === typeof REGLAGES_DEFAUT[cle]) propre[cle] = r[cle];
-  });
-  if ('rythme' in propre && !RYTHMES[propre.rythme]) delete propre.rythme;
-  if ('palette' in propre && !PALETTES.includes(propre.palette)) delete propre.palette;
-  if ('echelle' in propre && !(propre.echelle >= 0.5 && propre.echelle <= 2)) delete propre.echelle;
-  /* 0 veut dire « Sans fin » : c'est une valeur valable. */
-  if ('dureeRespi' in propre && !(propre.dureeRespi >= 0 && propre.dureeRespi <= 60)) delete propre.dureeRespi;
-  /* Les contacts sont vérifiés un par un, comme le reste du fichier. */
-  if ('contacts' in propre) {
-    const contacts = nettoyerContacts(propre.contacts);
-    if (contacts) propre.contacts = contacts;
-    else delete propre.contacts;
-  }
-  return propre;
-}
-
-/* Renvoie ce qu'il y a à restaurer, ou un texte d'erreur. */
-function lireSauvegarde(d) {
-  const etranger = "Ce fichier ne ressemble pas à une sauvegarde de Refuge.";
-  if (!d || typeof d !== 'object' || Array.isArray(d)) return etranger;
-  if (d.app && d.app !== 'refuge') {
-    return "Ce fichier est une sauvegarde d'une autre application (« "
-      + String(d.app) + ' ») : il ne peut pas être restauré dans Refuge.';
-  }
-  if (!['crises', 'protocole', 'liens', 'reglages'].some((cle) => cle in d)) return etranger;
-
-  const objet = (v) => v && typeof v === 'object' && !Array.isArray(v);
-  return {
-    exporte: Date.parse(d.exporte) || null,
-    crises: Array.isArray(d.crises) ? d.crises.map(nettoyerCrise).filter(Boolean) : null,
-    liens: Array.isArray(d.liens) ? d.liens.map(nettoyerLien).filter(Boolean) : null,
-    protocole: objet(d.protocole) ? nettoyerProtocole(d.protocole) : null,
-    reglages: objet(d.reglages) ? nettoyerReglages(d.reglages) : null
-  };
-}
 
 /* Deux entrées identiques sur tous ces points sont la même entrée. */
 const signatureCrise = (c) => JSON.stringify([c.ts, c.duree, c.intensite, c.declencheurs, c.note]);
@@ -4357,7 +4219,7 @@ function resumeRestauration(r) {
   const date = r.exporte ? 'Sauvegarde du ' + FORMAT_JOUR.format(new Date(r.exporte)) : 'Cette sauvegarde';
 
   let texte = date + ' : ' + liste + '. ';
-  if (r.crises || r.liens) texte += 'Ce qui est déjà sur ce téléphone est gardé, sans doublon. ';
+  if (r.crises || r.liens) texte += 'Ce qui est déjà sur cet appareil est gardé, sans doublon. ';
   if (r.crises && r.crises.length) texte += "Les notes vocales ne sont jamais dans une sauvegarde : seul le texte des entrées revient. ";
   if (r.protocole || r.reglages) {
     texte += (r.protocole && r.reglages ? 'Le protocole et les réglages actuels seront remplacés'
@@ -4374,40 +4236,52 @@ function fermerConfirmationRestauration() {
   $('#restaurer-confirmation').classList.add('masque');
 }
 
-$('#btn-restaurer').addEventListener('click', () => {
+function preparerConfirmationRestauration(res) {
+  fermerConfirmationRestauration();
+  messageSauvegarde('');
+  if (!res || !res.ok) {
+    messageSauvegarde((res && res.message) || "Ce fichier n'a pas pu être lu.");
+    return;
+  }
+  const resume = resumeRestauration(res.donnees);
+  if (!resume) {
+    messageSauvegarde('Ce fichier ne contient rien à restaurer.');
+    return;
+  }
+  restaurationEnAttente = res.donnees;
+  $('#restaurer-resume').textContent = resume;
+  $('#restaurer-confirmation').classList.remove('masque');
+  annoncer(resume);
+}
+
+async function ouvrirSelecteurRestauration() {
+  if (OmniEnv.estDesktop()) {
+    try {
+      const luDesktop = await OmniEnv.ouvrirFichierJsonDesktop();
+      if (luDesktop) {
+        if (luDesktop.canceled) return;
+        preparerConfirmationRestauration(RefugeSauvegarde.verifierTexte(luDesktop.content));
+        return;
+      }
+    } catch (err) {
+      messageSauvegarde("Ce fichier n'a pas pu être lu.");
+      return;
+    }
+  }
   const champ = $('#fichier-restaurer');
   champ.value = '';   /* pour pouvoir rechoisir le même fichier */
   champ.click();
-});
+}
+
+$('#btn-restaurer').addEventListener('click', ouvrirSelecteurRestauration);
 
 $('#fichier-restaurer').addEventListener('change', async (e) => {
   const fichier = e.target.files && e.target.files[0];
   fermerConfirmationRestauration();
   messageSauvegarde('');
   if (!fichier) return;
-
-  let donnees;
-  try {
-    if (fichier.size > 20 * 1024 * 1024) throw new Error('Fichier trop gros');
-    donnees = JSON.parse(await fichier.text());
-  } catch (err) {
-    messageSauvegarde("Ce fichier n'a pas pu être lu. Choisis un fichier "
-      + '« sauvegarde-refuge… .json » créé par Refuge.');
-    return;
-  }
-
-  const lu = lireSauvegarde(donnees);
-  if (typeof lu === 'string') { messageSauvegarde(lu); return; }
-
-  const resume = resumeRestauration(lu);
-  if (!resume) { messageSauvegarde('Ce fichier ne contient rien à restaurer.'); return; }
-
-  /* Rien n'est écrit avant l'appui sur « Restaurer » : on montre
-     d'abord ce que contient le fichier. */
-  restaurationEnAttente = lu;
-  $('#restaurer-resume').textContent = resume;
-  $('#restaurer-confirmation').classList.remove('masque');
-  annoncer(resume);
+  const res = await RefugeSauvegarde.lireFichier(fichier);
+  preparerConfirmationRestauration(res);
 });
 
 $('#btn-restaurer-annuler').addEventListener('click', () => {
@@ -4420,118 +4294,228 @@ $('#btn-restaurer-confirmer').addEventListener('click', async () => {
   fermerConfirmationRestauration();
   if (!r) return;
 
+  const snapshotReglages = copierObjet(reglages);
+  const snapshotDernierReglages = copierObjet(dernierReglagesValide);
+  const snapshotProtocole = copierObjet(protocole);
+  const snapshotDernierProtocole = copierObjet(dernierProtocoleValide);
+  const etatActuel = RefugeStockage.chargerTout();
+
   let ajoutsCrises = 0;
   let ajoutsLiens = 0;
+
+  const crisesFusionnees = etatActuel.crises.slice();
+  let nextCriseId = etatActuel.nextCriseId || 1;
+  if (r.crises) {
+    const deja = new Set(crisesFusionnees.map(signatureCrise));
+    for (const c of r.crises) {
+      const s = signatureCrise(c);
+      if (deja.has(s)) continue;
+      crisesFusionnees.push({ ...c, id: nextCriseId++ });
+      deja.add(s);
+      ajoutsCrises++;
+    }
+  }
+
+  const liensFusionnes = etatActuel.liens.slice();
+  let nextLienId = etatActuel.nextLienId || 1;
+  if (r.liens) {
+    const deja = new Set(liensFusionnes.map(signatureLien));
+    for (const l of r.liens) {
+      const s = signatureLien(l);
+      if (deja.has(s)) continue;
+      liensFusionnes.push({ ...l, id: nextLienId++ });
+      deja.add(s);
+      ajoutsLiens++;
+    }
+  }
+
+  const nouveauProtocole = r.protocole
+    ? {
+      ...r.protocole,
+      monte: r.protocole.monte || protocole.monte || monteVide(),
+      emotions: r.protocole.emotions || protocole.emotions || emotionsDefaut(),
+      maj: Date.now()
+    }
+    : etatActuel.protocole;
+
+  const nouveauxReglages = (r.reglages && Object.keys(r.reglages).length)
+    ? { ...REGLAGES_DEFAUT, contacts: reglages.contacts, ...r.reglages }
+    : reglages;
+
+  clearTimeout(minuteurProtocole);
+
   try {
-    if (r.crises) {
-      const deja = new Set((await BDD.tout()).map(signatureCrise));
-      for (const c of r.crises) {
-        const s = signatureCrise(c);
-        if (deja.has(s)) continue;
-        await BDD.ajouter(c);   /* nouveau numéro : on ne reprend jamais l'ancien */
-        deja.add(s);
-        ajoutsCrises++;
-      }
-    }
-    if (r.liens) {
-      const deja = new Set((await BDD.liensTout()).map(signatureLien));
-      for (const l of r.liens) {
-        const s = signatureLien(l);
-        if (deja.has(s)) continue;
-        await BDD.liensAjouter(l);
-        deja.add(s);
-        ajoutsLiens++;
-      }
-    }
-    if (r.protocole) {
-      /* Une écriture différée du protocole en cours ne doit pas venir
-         écraser ce qu'on restaure. */
-      clearTimeout(minuteurProtocole);
-      await BDD.ecrireProtocole({
-        ...r.protocole,
-        monte: r.protocole.monte || protocole.monte || monteVide(),
-        emotions: r.protocole.emotions || protocole.emotions || emotionsDefaut(),
-        maj: Date.now()
-      });
-    }
+    await RefugeStockage.restaurerEtat({
+      ...etatActuel,
+      crises: crisesFusionnees,
+      liens: liensFusionnes,
+      protocole: nouveauProtocole,
+      reglages: nouveauxReglages,
+      nextCriseId: nextCriseId,
+      nextLienId: nextLienId
+    });
+    await RefugeStockage.attendreEcritures();
   } catch (err) {
     console.error(err);
+    reglages = snapshotReglages;
+    dernierReglagesValide = snapshotDernierReglages;
+    protocole = snapshotProtocole;
+    dernierProtocoleValide = snapshotDernierProtocole;
     messageSauvegarde("La restauration n'a pas pu aller jusqu'au bout. "
       + 'Tu peux réessayer sans crainte : rien ne sera ajouté deux fois.');
     annoncer('Restauration interrompue.');
     return;
   }
 
-  if (r.reglages && Object.keys(r.reglages).length) {
-    /* Une sauvegarde d'avant « Mes proches » n'a pas de contacts : on
-       garde alors ceux du téléphone, au lieu de les effacer. */
-    reglages = { ...REGLAGES_DEFAUT, contacts: reglages.contacts, ...r.reglages };
-    sauverReglages();
-  }
+  chargerReglages();
+  protocole = RefugeStockage.chargerProtocole();
+  dernierProtocoleValide = copierObjet(protocole);
+
+  appliquerTheme();
+  synchroniserChampsReglages();
+  majBoutonAide();
+  construireReglagesProches();
+  afficherProtocole();
+  await afficherCrises();
+  if (!$('#ecran-liens').hidden) await afficherLiens();
+  afficherDerniereSauvegarde();
+  majVerrouEcran();
 
   let bilan = 'Restauration terminée : '
     + ajoutsCrises + (ajoutsCrises > 1 ? ' entrées ajoutées' : ' entrée ajoutée') + ' au journal, '
     + ajoutsLiens + (ajoutsLiens > 1 ? ' liens ajoutés' : ' lien ajouté')
     + (r.protocole ? ', protocole rétabli' : '')
     + (r.reglages ? ', réglages rétablis' : '') + '.';
-  if (reglages.aideJointPosition) {
+  if (reglages.aideJointPosition && !OmniEnv.estDesktop()) {
     bilan += ' Pour joindre ta position au SMS, refais « Tester ma position » '
-      + "au calme : l'autorisation d'Android a pu être effacée elle aussi.";
+      + "au calme : l'autorisation de l'appareil a pu être effacée elle aussi.";
   }
 
-  /* Le plus sûr pour que chaque écran reflète les données restaurées :
-     recharger Refuge. Le bilan est gardé le temps du rechargement, puis
-     réaffiché dans les Réglages. */
-  try { sessionStorage.setItem(CLE_APRES_RESTAURATION, bilan); } catch (e) { /* rien */ }
-  location.reload();
-});
-
-/* Au démarrage, juste après une restauration : on revient sur les
-   Réglages et on affiche le bilan. */
-function afficherBilanRestauration() {
-  let bilan = null;
-  try {
-    bilan = sessionStorage.getItem(CLE_APRES_RESTAURATION);
-    sessionStorage.removeItem(CLE_APRES_RESTAURATION);
-  } catch (e) { /* rien */ }
-  if (!bilan) return;
   allerA('reglages');
   messageSauvegarde(bilan);
   $('#restaurer-message').scrollIntoView({ block: 'center' });
   annoncer(bilan);
-}
+});
 
 
 /* ============================================================
-   13. DÉMARRAGE
+   13. DÉMARRAGE, DESKTOP & SERVICE WORKER
    ============================================================ */
 
-async function demarrer() {
-  chargerReglages();
-  appliquerTheme();
-  initReglages();
-  majBoutonAide();
-  construireReglagesProches();   /* et le bouton « Écrire à un proche » */
+async function creerRaccourciAvecMessage() {
+  try {
+    const res = await OmniEnv.creerRaccourciDesktop();
+    const msg = 'Raccourci Bureau créé' + (res && res.shortcutPath ? ' : ' + res.shortcutPath : '.');
+    messageSauvegarde(msg);
+    annoncer('Raccourci Bureau créé.');
+  } catch (e) {
+    messageSauvegarde("Impossible de créer le raccourci : " + (e && e.message ? e.message : 'erreur.'));
+    annoncer('Impossible de créer le raccourci.');
+  }
+}
 
-  try { await BDD.ouvrir(); } catch (e) { console.error('Base locale indisponible.', e); }
+function configurerDesktop() {
+  const groupeDesktop = $('#groupe-desktop-sauvegarde');
+  const btnRaccourci = $('#btn-creer-raccourci');
+  const btnDossier = $('#btn-ouvrir-dossier-donnees');
 
-  /* Le protocole se construit après l'ouverture de la base : l'écran est
-     dessiné à partir de THEMES_PROTOCOLE, puis coché d'après ce qui était
-     enregistré. Si la base est indisponible, l'écran reste utilisable. */
-  initProtocole();
+  if (!OmniEnv.estDesktop()) {
+    if (groupeDesktop) groupeDesktop.hidden = true;
+    return;
+  }
 
-  /* Raccourcis de l'écran d'accueil : ?mode=bouclier, ?vue=respiration */
-  const params = new URLSearchParams(location.search);
-  if (reglages.bouclierAuDemarrage || params.get('mode') === 'bouclier') activerBouclier(true);
-  if (params.get('vue')) allerA(params.get('vue'));
+  if (groupeDesktop) groupeDesktop.hidden = false;
+  if (btnRaccourci) btnRaccourci.addEventListener('click', creerRaccourciAvecMessage);
+  if (btnDossier) {
+    btnDossier.addEventListener('click', () => {
+      OmniEnv.ouvrirDossierDonneesDesktop().catch(() => {
+        messageSauvegarde("Impossible d'ouvrir le dossier de données.");
+      });
+    });
+  }
 
-  afficherDerniereSauvegarde();
-  afficherBilanRestauration();
+  document.addEventListener('click', (e) => {
+    const lien = e.target && e.target.closest ? e.target.closest('a') : null;
+    if (!lien) return;
+    const href = lien.getAttribute('href') || '';
+    if (/^(https?:|mailto:|sms:|tel:)/i.test(href)) {
+      e.preventDefault();
+      OmniEnv.ouvrirLienExterne(href).catch(() => {});
+    }
+  });
 
-  majVerrouEcran();
+  OmniEnv.abonnerActionsMenuDesktop((action) => {
+    if (modaleActive) fermerModale({ restaurerFocus: false });
+    fermerConfirmationRestauration();
+    switch (action) {
+      case 'open-accueil':
+        allerA('accueil');
+        break;
+      case 'open-respiration':
+        allerA('respiration');
+        break;
+      case 'open-protocole':
+        allerA('protocole');
+        break;
+      case 'open-journal':
+        allerA('journal');
+        break;
+      case 'open-settings':
+        allerA('reglages');
+        break;
+      case 'open-backup':
+        allerA('reglages');
+        setTimeout(() => {
+          const sec = $('#section-sauvegarde-locale');
+          if (sec && typeof sec.scrollIntoView === 'function') {
+            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          const btnExp = $('#btn-sauvegarder');
+          if (btnExp) btnExp.focus();
+        }, 40);
+        break;
+      case 'open-about':
+        allerA('reglages');
+        setTimeout(() => {
+          const numVer = $('#numero-version');
+          if (numVer && typeof numVer.scrollIntoView === 'function') {
+            numVer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 40);
+        break;
+      case 'export-json':
+        allerA('reglages');
+        enregistrerSauvegarde(messageSauvegarde);
+        break;
+      case 'import-json':
+        allerA('reglages');
+        ouvrirSelecteurRestauration();
+        break;
+      case 'create-shortcut':
+        creerRaccourciAvecMessage();
+        break;
+      default:
+        break;
+    }
+  });
+}
+
+function configurerServiceWorker() {
+  const groupeInst = $('#groupe-installation');
+  if (OmniEnv.estEnvironnementNatif()) {
+    $('#avis-mise-a-jour').classList.add('masque');
+    $('#carte-mise-a-jour').classList.add('masque');
+    if (groupeInst) groupeInst.hidden = true;
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      navigator.serviceWorker.getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+    }
+    return;
+  }
 
   /* Installation du service worker : c'est lui qui rend l'application
-     utilisable sans connexion. */
+     utilisable sans connexion en mode Web / PWA. */
   if ('serviceWorker' in navigator) {
     /* Ce changement a aussi lieu à la toute première installation : on ne
        recharge que si la personne a touché « Mettre à jour ». */
@@ -4549,6 +4533,54 @@ async function demarrer() {
   }
 
   demanderStockagePersistant();
+}
+
+async function demarrer() {
+  try {
+    try {
+      await RefugeStockage.hydrater();
+    } catch (e) {
+      console.error('Base locale indisponible.', e);
+    }
+
+    chargerReglages();
+    appliquerTheme();
+    initReglages();
+    majBoutonAide();
+    construireReglagesProches();   /* et le bouton « Écrire à un proche » */
+
+    const infoEl = $('#info-stockage');
+    if (infoEl) {
+      const info = RefugeStockage.infosCible();
+      const small = infoEl.querySelector('small') || infoEl;
+      small.textContent = info.description +
+        (info.emplacement ? ' Emplacement : ' + info.emplacement + '.' : '');
+    }
+
+    const numVersion = $('#numero-version');
+    if (numVersion) {
+      numVersion.textContent = (typeof window !== 'undefined' && window.REFUGE_VERSION) ? window.REFUGE_VERSION : '2.3.0';
+    }
+
+    const btnFermerAlerte = $('#btn-alerte-stockage-fermer');
+    if (btnFermerAlerte) btnFermerAlerte.addEventListener('click', masquerAlerteStockage);
+
+    /* Le protocole se construit à partir de THEMES_PROTOCOLE, puis est coché
+       d'après ce qui a été hydraté. */
+    initProtocole();
+
+    /* Raccourcis de l'écran d'accueil : ?mode=bouclier, ?vue=respiration */
+    const params = new URLSearchParams(location.search);
+    if (reglages.bouclierAuDemarrage || params.get('mode') === 'bouclier') activerBouclier(true);
+    if (params.get('vue')) allerA(params.get('vue'));
+
+    afficherDerniereSauvegarde();
+    majVerrouEcran();
+    configurerDesktop();
+    configurerServiceWorker();
+  } finally {
+    racine.dataset.pret = 'true';
+  }
 }
 
 /* Nouvelle version de Refuge : le service worker la télécharge en
@@ -4596,6 +4628,11 @@ function surveillerMisesAJour(inscription) {
 }
 
 function majMiseAJour() {
+  if (OmniEnv.estEnvironnementNatif()) {
+    $('#avis-mise-a-jour').classList.add('masque');
+    $('#carte-mise-a-jour').classList.add('masque');
+    return;
+  }
   const enAttente = !!(inscriptionSw && inscriptionSw.waiting) || versionEnAttente;
   const prete = enAttente && !!navigator.serviceWorker.controller;
   $('#avis-mise-a-jour').classList.toggle('masque', !prete);
@@ -4612,16 +4649,15 @@ $('#btn-mise-a-jour').addEventListener('click', (e) => {
   sw.postMessage({ type: 'activer' });
 });
 
-/* Stockage persistant : par défaut, le navigateur peut effacer de lui-même
+/* Stockage persistant : par défaut, l'environnement Web peut effacer de lui-même
    la copie hors-ligne (et le journal, les réglages) s'il manque de place ou
    si l'application est peu utilisée. Elle ne s'ouvrirait alors plus sans
    réseau, au pire moment. persist() lui demande de tout garder.
-   ⚠️ Certains navigateurs (Firefox) affichent une fenêtre d'autorisation pour
-   cela. Or Refuge ne doit JAMAIS faire surgir une demande d'autorisation au
+   ⚠️ Certains environnements affichent une fenêtre d'autorisation pour cela.
+   Or Refuge ne doit JAMAIS faire surgir une demande d'autorisation au
    démarrage, qui peut avoir lieu en pleine crise. On ne demande donc que si
-   le navigateur a déjà répondu « accordé » (state === 'granted') : c'est le
-   cas de Chrome pour une application installée, et il n'affiche alors rien.
-   Dans tous les autres cas, on renonce en silence. */
+   l'autorisation a déjà répondu « accordé » (state === 'granted'), et sans
+   rien afficher à l'écran. Dans tous les autres cas, on renonce en silence. */
 function demanderStockagePersistant() {
   if (!navigator.storage || !navigator.storage.persist || !navigator.permissions) return;
   navigator.storage.persisted()

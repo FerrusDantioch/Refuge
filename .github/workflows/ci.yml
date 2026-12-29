@@ -6,19 +6,45 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Installer les dépendances
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Préparer le dossier web www
+        run: npm run web:prepare
+
       - name: Installer Playwright (Chromium)
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Tests statiques
+
+      - name: Suite de validation principale
+        run: npm test
+
+      - name: Tests unitaires statiques
         run: npm run test:static
+
+      - name: Tests stockage & sauvegarde JSON
+        run: npm run test:storage
+
+      - name: Vérification statique multi-cibles
+        run: npm run test:verifier
+
+      - name: Tests magasin Desktop
+        run: npm run test:desktop
+
       - name: Tests E2E Playwright
         run: npm run test:e2e

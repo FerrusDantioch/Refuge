@@ -2,13 +2,13 @@
 <html lang="fr" data-theme="sombre">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; manifest-src 'self'; worker-src 'self'">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Refuge</title>
 <meta name="description" content="Un refuge sensoriel de poche pour les crises de surcharge.">
 <meta name="theme-color" content="#171b21">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="./manifest.json">
+<link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <!-- Pose le thème, la gamme de couleurs, la taille du texte et le bouclier
@@ -24,6 +24,11 @@
 <p id="annonce" class="annonce" role="status" aria-live="polite"></p>
 
 <main>
+
+  <div id="alerte-stockage" class="carte carte-alerte masque" role="status">
+    <p id="alerte-stockage-texte"></p>
+    <button type="button" id="btn-alerte-stockage-fermer">Fermer</button>
+  </div>
 
   <!-- ========================================================
        VUE 1 — ACCUEIL (mode crise, priorité absolue)
@@ -531,14 +536,10 @@
     </div>
 
     <!-- Sauvegarde : placée ici, et non dans le Journal, parce qu'elle doit
-         rester accessible même quand le journal est vide — c'est
-         justement le cas après un effacement des données du navigateur. -->
-    <div class="carte">
+         rester accessible même quand le journal est vide. -->
+    <div id="section-sauvegarde-locale" class="carte">
       <h2>Sauvegarde de mes données</h2>
-      <p><small>Si les données de Refuge sont effacées (nettoyage des
-         données de Chrome ou du navigateur, réinstallation, changement de
-         téléphone), tout ce que tu as saisi disparaît. Un fichier de
-         sauvegarde, rangé dans le téléphone, permet de tout retrouver.</small></p>
+      <p id="info-stockage"><small>Ton journal, ton protocole, tes liens et tes réglages sont conservés localement sur ton appareil, sans compte ni envoi réseau. Exporte une sauvegarde JSON pour les garder en lieu sûr ou les transférer sur un autre appareil.</small></p>
       <p><small>Il contient ton journal, tes liens, tes réglages (avec tes
          proches et leurs messages) et tout
          ton protocole : les cases cochées, tes propres lignes, la personne
@@ -549,7 +550,7 @@
       <p class="avis"><strong>Attention : les notes vocales du journal ne
          sont pas dans la sauvegarde.</strong> Elles prendraient trop de
          place. Le texte de chaque entrée est bien sauvegardé, mais si les
-         données de Refuge sont effacées ou si tu changes de téléphone, les
+         données de Refuge sont effacées ou si tu changes d'appareil, les
          enregistrements de ta voix seront perdus.</p>
 
       <button type="button" id="btn-sauvegarder" class="bouton-doux">
@@ -561,6 +562,11 @@
       <!-- Le vrai sélecteur de fichier est invisible : le bouton ci-dessus,
            plus grand et plus lisible, l'ouvre à sa place. -->
       <input type="file" id="fichier-restaurer" accept=".json,application/json" hidden>
+
+      <div id="groupe-desktop-sauvegarde" class="groupe-desktop" hidden>
+        <button type="button" id="btn-creer-raccourci">Créer un raccourci sur le Bureau</button>
+        <button type="button" id="btn-ouvrir-dossier-donnees">Ouvrir le dossier de données</button>
+      </div>
 
       <div id="restaurer-confirmation" class="avis masque">
         <p id="restaurer-resume"></p>
@@ -575,7 +581,7 @@
     <div class="carte">
       <h2>À propos</h2>
       <p><small>Refuge fonctionne entièrement hors-ligne. Tes réglages et ton
-         journal restent sur ce téléphone ; ils ne sont jamais envoyés ailleurs.
+         journal restent localement sur ton appareil ; ils ne sont jamais envoyés ailleurs.
          Cette application n'est pas un dispositif médical et ne remplace ni un
          professionnel, ni les secours (15, 112).</small></p>
 
@@ -586,11 +592,9 @@
          calme : savoir à l'avance qui répond et ce qu'on te demandera enlève
          une inconnue le jour où ça compte.</small></p>
 
-      <!-- Note d'installation : Chrome Android n'installe qu'une seule
-           application par adresse de site, et toutes les applications de
-           ferrusdantioch.github.io partagent la même. Masquée une fois
-           l'application installée (règle .note-installation de la feuille de style). -->
-      <p class="note-installation"><small><strong>Installation sur Android&nbsp;:</strong> si Chrome indique «&nbsp;Cette appli est déjà installée&nbsp;» alors qu'elle ne l'est pas, c'est une limite de Chrome quand une autre application de ce site est déjà installée. Utilise un autre navigateur (Brave, par exemple), ou choisis «&nbsp;Créer un raccourci&nbsp;».</small></p>
+      <!-- Note d'installation autonome : masquée une fois l'application installée
+           et masquée automatiquement en environnement natif PC / Android. -->
+      <p id="groupe-installation" class="note-installation"><small><strong>Installation autonome&nbsp;:</strong> tu peux installer Refuge sur ton appareil depuis les options d'installation disponibles pour l'ouvrir en mode autonome, même hors ligne.</small></p>
 
       <!-- Mention de l'auteur : le prénom seul, volontairement. Aucune
            autre information personnelle (nom, adresse postale).
@@ -606,9 +610,12 @@
          en citant l'auteur, sans usage commercial ni modification. Licence :
          <a class="lien-licence" href="https://creativecommons.org/licenses/by-nc-nd/4.0/deed.fr" target="_blank" rel="noopener noreferrer">Creative Commons BY-NC-ND 4.0</a></small></p>
 
+      <p><small>Polices Oxanium, Literata et JetBrains Mono : licence SIL Open Font
+         License 1.1 (fichier POLICES-OFL.txt).</small></p>
+
       <!-- Retours des utilisateurs : une adresse-alias (Proton) créée pour
-           ça. Le lien ouvre seulement l'application de messagerie du
-           téléphone, avec l'adresse et le sujet déjà remplis : rien ne part
+           ça. Le lien ouvre seulement l'application de messagerie de
+           l'appareil, avec l'adresse et le sujet déjà remplis : rien ne part
            tout seul, le dernier geste reste à la personne. -->
       <p><small>Une idée, une gêne, quelque chose qui t'aide ou qui manque ?
          Tes retours sont les bienvenus, à ton rythme, même en quelques mots.
@@ -619,7 +626,7 @@
         Envoyer un retour par e-mail
       </a>
 
-      <p><small>Version 2.2</small></p>
+      <p><small>Version <span id="numero-version">2.3.0</span></small></p>
     </div>
   </section>
 
@@ -938,6 +945,10 @@
   </div>
 </div>
 
+<script src="./version.js"></script>
+<script src="./environnement.js"></script>
+<script src="./stockage.js"></script>
+<script src="./sauvegarde.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

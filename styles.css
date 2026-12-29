@@ -3,12 +3,35 @@
    Principes sensoriels appliqués :
    - aucun blanc pur, aucun noir sur blanc : contrastes doux
    - aucune animation rapide, aucun clignotement
-   - zones tactiles très larges (min 64px) : la motricité fine
+   - zones tactiles très larges (min 60px) : la motricité fine
      se dégrade pendant une crise
    - trois thèmes : Doux sombre (défaut), Doux clair, Bouclier
    - huit gammes de couleurs : celle d'origine (« refuge ») et les
      sept de Cap, toutes désaturées, en sombre et en clair
    ============================================================ */
+
+/* ---------- 0. Polices locales Omni-système (SIL OFL 1.1) ---------- */
+@font-face {
+  font-family: "Oxanium";
+  src: url("./oxanium.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Literata";
+  src: url("./literata.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./jetbrains-mono.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 /* ---------- 1. Thèmes (variables de couleur) ---------- */
 
@@ -29,7 +52,7 @@
   --duree: 300ms;           /* toutes les transitions, volontairement lentes */
   --echelle: 1;             /* taille de police, pilotée par les reglages */
 
-  /* Indispensable : sans cette ligne, le navigateur dessine les cases à
+  /* Indispensable : sans cette ligne, le système dessine les cases à
      cocher et les champs avec SON habillage clair — des carrés blanc pur
      sur fond sombre. Avec quarante propositions à l'écran, cela fait un
      mur de blanc, exactement ce que cette application refuse. */
@@ -48,7 +71,7 @@ html[data-theme="clair"] {
   --aide-fond:   #f0dcd2;
   --aide-bord:   #c08e78;
   --aide-texte:  #5a3a2c;
-  color-scheme: light;      /* thème beige : habillage clair du navigateur */
+  color-scheme: light;      /* thème beige : habillage clair du système */
 }
 
 /* ---------- Gammes de couleurs (les mêmes que dans Cap) ----------
@@ -152,19 +175,26 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--texte);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Literata", Georgia, system-ui, -apple-system, "Segoe UI", Roboto, serif;
   font-size: calc(17px * var(--echelle));
   line-height: 1.6;
   overscroll-behavior: none;
   transition: background var(--duree) linear, color var(--duree) linear;
 }
 
+/* Anti-flash sensoriel : masque le corps tant que l'état local n'est pas hydraté. */
+html:not([data-pret="true"]) body {
+  opacity: 0;
+}
+
 body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  /* On respecte les encoches et la barre de navigation Android */
-  padding-top: env(safe-area-inset-top);
+  /* On respecte les encoches et les barres système Android */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 /* Respect absolu du réglage système "réduire les animations" */
@@ -176,7 +206,7 @@ body {
   }
 }
 
-h1, h2, h3 { font-weight: 600; line-height: 1.3; margin: 0 0 12px; }
+h1, h2, h3 { font-family: "Oxanium", system-ui, sans-serif; font-weight: 600; line-height: 1.3; margin: 0 0 12px; }
 h1 { font-size: 1.35rem; }
 h2 { font-size: 1.15rem; }
 h3 { font-size: 1rem; color: var(--texte-doux); font-weight: 600; }
@@ -249,7 +279,7 @@ a.bouton {
 .adresse-mail { display: block; overflow-wrap: anywhere; }
 
 /* Lien vers la licence (À propos) : couleur du texte autour, simplement
-   souligné (le bleu du navigateur serait trop vif). La hauteur minimale
+   souligné (une couleur vive serait trop agressive). La hauteur minimale
    garde une zone tactile de 60 px. */
 .lien-licence {
   color: inherit;
@@ -271,6 +301,7 @@ html[data-bouclier="on"] .mention-licence { display: none; }
 /* LE bouton d'appel à l'aide : énorme, impossible à manquer,
    mais chaleureux plutôt qu'alarmant. */
 .bouton-aide {
+  font-family: "Oxanium", system-ui, sans-serif;
   background: var(--aide-fond);
   border: 2px solid var(--aide-bord);
   color: var(--aide-texte);
@@ -284,6 +315,7 @@ html[data-bouclier="on"] .mention-licence { display: none; }
 }
 
 .bouton-aide .sous {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   display: block;
   font-size: 0.85rem;
   font-weight: 400;
@@ -306,7 +338,9 @@ html[data-bouclier="on"] .mention-licence { display: none; }
   display: flex;
   background: var(--surface);
   border-top: 1px solid var(--bord);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   flex-shrink: 0;
   position: sticky;
   bottom: 0;
@@ -314,6 +348,7 @@ html[data-bouclier="on"] .mention-licence { display: none; }
 }
 
 .onglet {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   flex: 1;
   border: none;
   border-radius: 0;
@@ -412,7 +447,7 @@ html[data-bouclier="on"] .choix button[aria-pressed="true"] { background: #10101
      (ordinateur, tablette, vidéoprojecteur), elles grandissent pour que le
      contenu garde la largeur des onglets (640 px), centré, au lieu de
      s'étirer sur tout l'écran. */
-  padding: 28px max(24px, calc((100% - 640px) / 2)) calc(24px + env(safe-area-inset-bottom));
+  padding: calc(28px + env(safe-area-inset-top, 0px)) max(24px, calc((100% - 640px) / 2), env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(24px, calc((100% - 640px) / 2), env(safe-area-inset-left, 0px));
   overflow-y: auto;
 }
 .carte-sos[hidden] { display: none; }
@@ -454,6 +489,7 @@ html:not([data-bouclier="on"]) #sos-contraste { display: none; }
 .urgence .tete { font-size: 1.05rem; font-weight: 600; margin-bottom: 6px; }
 /* Le numéro lui-même, lisible d'un coup d'œil et sans ambiguïté. */
 .urgence .numero {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 1.6rem;
   font-weight: 700;
   color: var(--accent);
@@ -502,8 +538,8 @@ html[data-bouclier="on"] .urgence button.arme {
 .zone-voix > button { margin-bottom: 12px; }
 .zone-voix .bouton-rangee { margin-bottom: 12px; }
 .etiquette { margin-bottom: 4px; color: var(--texte-doux); font-size: 0.92rem; }
-.voix-etat { font-variant-numeric: tabular-nums; margin-bottom: 12px; }
-.entree .voix-temps { font-variant-numeric: tabular-nums; }
+.voix-etat { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; margin-bottom: 12px; }
+.entree .voix-temps { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 html[data-bouclier="on"] .voix { display: none !important; }
 
 /* ---------- 10. Respiration ---------- */
@@ -538,7 +574,7 @@ html[data-bouclier="on"] .cercle {
   color: var(--texte);
   margin-bottom: 4px;
 }
-.compteur { text-align: center; color: var(--texte-doux); margin-bottom: 20px; font-variant-numeric: tabular-nums; }
+.compteur { font-family: "JetBrains Mono", ui-monospace, monospace; text-align: center; color: var(--texte-doux); margin-bottom: 20px; font-variant-numeric: tabular-nums; }
 
 /* ---------- 11. Divers ---------- */
 
@@ -609,7 +645,7 @@ html[data-bouclier="on"] .nouvelle-version { display: none !important; }
    c'est une ligne ou deux à ajouter aux propositions. */
 .champ-libre { min-height: 84px; margin-bottom: 4px; }
 
-/* En bouclier, le navigateur dessine la coche en blanc pour la faire
+/* En bouclier, le système dessine la coche en blanc pour la faire
    ressortir — c'est le seul pixel lumineux d'un écran volontairement
    noir. On assombrit donc toutes les cases : elles restent lisibles,
    sans trouer l'obscurité. */
@@ -746,8 +782,9 @@ html[data-bouclier="on"] .phrases button[aria-pressed="true"] { background: #101
 
 /* Note d'installation (section À propos) : inutile une fois l'application
    installée, puisqu'elle s'ouvre alors dans sa propre fenêtre (mode
-   d'affichage autre que « browser », celui d'un onglet de navigateur). */
+   d'affichage autre que « browser », celui d'un onglet web). */
 @media not all and (display-mode: browser) {
+  #groupe-installation,
   .note-installation { display: none; }
 }
 
@@ -871,3 +908,19 @@ html[data-bouclier="on"] .smiley-petit { filter: grayscale(1) brightness(0.6); }
 .titre-monte { margin-top: 18px; }
 .btn-ajout-message { margin: 8px 0 16px; }
 .btn-supprimer-contact { margin-bottom: 10px; }
+
+.groupe-desktop {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.groupe-desktop[hidden] { display: none !important; }
+
+.carte-alerte {
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto 16px;
+}
+.carte-alerte p { margin-bottom: 12px; }

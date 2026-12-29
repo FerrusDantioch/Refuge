@@ -1,13 +1,35 @@
 {
-  "name": "refuge-tests",
+  "name": "refuge",
+  "version": "2.3.0",
   "private": true,
-  "type": "module",
+  "license": "CC-BY-NC-ND-4.0",
+  "description": "Refuge : espace calme, respiration guidée, protocole et journal de crise — 100 % hors ligne, sans compte, silence absolu (socle Web/PWA + Capacitor Android + PC Windows autonome)",
+  "author": "Ferrus Dantioch <omni-systeme.choking513@passmail.net>",
   "scripts": {
+    "web:prepare": "node scripts/prepare-web.mjs",
+    "cap:sync": "node scripts/prepare-web.mjs && node scripts/sync-android-icons.mjs && npx.cmd cap sync android",
+    "cap:copy": "node scripts/prepare-web.mjs && npx.cmd cap copy android",
+    "cap:open:android": "npx.cmd cap open android",
+    "cap:doctor": "npx.cmd cap doctor android",
+    "desktop:install": "npm.cmd --prefix desktop install --prefer-offline",
+    "desktop:start": "npm.cmd --prefix desktop start",
+    "desktop:build": "npm.cmd --prefix desktop run build",
+    "desktop:shortcut": "npm.cmd --prefix desktop run shortcut",
+    "desktop:smoke": "node desktop/scripts/smoke-test.mjs",
     "test:static": "node tests/static.test.mjs",
+    "test:storage": "node --test tests/storage-backup.test.mjs",
+    "test:desktop": "node tests/desktop-store.test.mjs",
+    "test:verifier": "node tests/verifier-statique.mjs",
     "test:e2e": "node tests/e2e.test.mjs",
-    "test": "node tests/static.test.mjs && node tests/e2e.test.mjs"
+    "test": "node tests/static.test.mjs && node --test tests/storage-backup.test.mjs && node tests/verifier-statique.mjs && node tests/desktop-store.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/preferences": "^7.0.4"
   },
   "devDependencies": {
-    "playwright": "^1.52.0"
+    "@capacitor/cli": "^7.6.11"
   }
 }

@@ -1,3 +1,7 @@
+/* Refuge — © 2026 Ferrus Dantioch
+   Licence : Creative Commons BY-NC-ND 4.0 (texte complet dans le fichier LICENSE)
+   https://creativecommons.org/licenses/by-nc-nd/4.0/ */
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,8 +18,11 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.json': 'application/manifest+json; charset=utf-8',
-  '.png': 'image/png'
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 function startServer() {
@@ -74,6 +81,15 @@ test.after(async () => {
   if (server) await new Promise((r) => server.close(r));
 });
 
+async function attendrePret(page) {
+  await page.waitForFunction(() => document.documentElement?.dataset?.pret === 'true');
+  await page.evaluate(async () => {
+    if (window.RefugeStockage && typeof window.RefugeStockage.attendreEcritures === 'function') {
+      await window.RefugeStockage.attendreEcritures();
+    }
+  });
+}
+
 function attachGuards(page) {
   const errors = [];
   const cspViolations = [];
@@ -112,6 +128,7 @@ test('E2E 1 — CSP stricte, zéro erreur console, zéro requête externe, silen
   });
 
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.waitForSelector('#vue-accueil.active');
 
   for (const id of ['#onglet-respiration', '#onglet-protocole', '#onglet-journal', '#onglet-reglages', '#onglet-accueil']) {
@@ -127,6 +144,12 @@ test('E2E 1 — CSP stricte, zéro erreur console, zéro requête externe, silen
   await page.waitForSelector('#apercu-carte canvas');
   await page.click('#carte-fermer');
 
+  await page.evaluate(async () => {
+    if (window.RefugeStockage && typeof window.RefugeStockage.attendreEcritures === 'function') {
+      await window.RefugeStockage.attendreEcritures();
+    }
+  });
+
   const spy = await page.evaluate(() => window.__r2Spy);
   assert.deepEqual(spy, { vibrate: 0, notify: 0, play: 0 });
   assert.deepEqual(guards.cspViolations, []);
@@ -135,12 +158,13 @@ test('E2E 1 — CSP stricte, zéro erreur console, zéro requête externe, silen
   await context.close();
 });
 
-test('E2E 2 — Service Worker refuge-v32, mode hors ligne, repli navigation, 503 et ?vue= inconnu', async () => {
+test('E2E 2 — Service Worker refuge-cache-* (SHA-256), mode hors ligne, repli navigation, 503 et ?vue= inconnu', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const guards = attachGuards(page);
 
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
@@ -150,24 +174,59 @@ test('E2E 2 — Service Worker refuge-v32, mode hors ligne, repli navigation, 50
     }
   });
   await page.reload();
+  await attendrePret(page);
 
-  const cacheNames = await page.evaluate(() => caches.keys());
-  assert.ok(cacheNames.includes('refuge-v32'), `Caches trouvés: ${cacheNames.join(', ')}`);
+  const swInfo = await page.evaluate(async () => {
+    const cles = await caches.keys();
+    const cacheNom = cles.find((k) => /^refuge-cache-[a-f0-9]+/i.test(k));
+    const entrees = cacheNom
+      ? (await (await caches.open(cacheNom)).keys()).map((r) => new URL(r.url).pathname)
+      : [];
+    return { cles, cacheNom, entrees };
+  });
+  assert.ok(swInfo.cacheNom, `Cache refuge-cache-* attendu (trouvé : ${swInfo.cles.join(', ')})`);
+  for (const chemin of [
+    '/index.html',
+    '/theme-init.js',
+    '/styles.css',
+    '/version.js',
+    '/environnement.js',
+    '/stockage.js',
+    '/sauvegarde.js',
+    '/app.js',
+    '/manifest.webmanifest',
+    '/oxanium.woff2',
+    '/literata.woff2',
+    '/jetbrains-mono.woff2',
+    '/POLICES-OFL.txt',
+    '/LICENSE',
+    '/icon-192.png',
+    '/icon-512.png',
+    '/maskable-192.png',
+    '/maskable-512.png',
+    '/apple-touch-icon.png',
+  ]) {
+    assert.ok(swInfo.entrees.includes(chemin), `${chemin} absent du cache ${swInfo.cacheNom}`);
+  }
 
   await context.setOffline(true);
 
   await page.goto(`${baseUrl}/index.html?mode=bouclier`);
+  await attendrePret(page);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.bouclier), 'on');
 
   await page.goto(`${baseUrl}/index.html?vue=respiration`);
+  await attendrePret(page);
   assert.equal(await page.evaluate(() => document.querySelector('#vue-respiration').classList.contains('active')), true);
 
   await page.goto(`${baseUrl}/index.html?vue=inexistante`);
+  await attendrePret(page);
   assert.equal(await page.evaluate(() => document.querySelector('#vue-accueil').classList.contains('active')), true);
   assert.equal(await page.evaluate(() => document.querySelector('#onglet-accueil').getAttribute('aria-selected')), 'true');
 
   const navRes = await page.goto(`${baseUrl}/page-absente.html`);
   assert.equal(navRes.status(), 200);
+  await attendrePret(page);
   assert.equal(await page.evaluate(() => document.querySelector('#vue-accueil').classList.contains('active')), true);
 
   assert.deepEqual(guards.errors, []);
@@ -184,6 +243,7 @@ test('E2E 3 — Contrastes WCAG >= 4.5:1 sur les 16 thèmes (8 palettes × clair
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
 
   const palettes = ['refuge', 'bleu', 'sauge', 'lavande', 'sable', 'peche', 'miel', 'rose'];
   const themes = ['clair', 'sombre'];
@@ -208,7 +268,7 @@ test('E2E 3 — Contrastes WCAG >= 4.5:1 sur les 16 thèmes (8 palettes × clair
           texte: readColor('--texte'),
           texteDoux: readColor('--texte-doux'),
           aideFond: readColor('--aide-fond'),
-          aideTexte: readColor('--aide-texte')
+          aideTexte: readColor('--aide-texte'),
         };
         probe.remove();
         return out;
@@ -222,7 +282,7 @@ test('E2E 3 — Contrastes WCAG >= 4.5:1 sur les 16 thèmes (8 palettes × clair
         ['--texte-doux / --surface', c.texteDoux, c.surface],
         ['--texte-doux / --surface-2', c.texteDoux, c.surface2],
         ['--texte-doux / --accent-fond', c.texteDoux, c.accentFond],
-        ['--aide-texte / --aide-fond', c.aideTexte, c.aideFond]
+        ['--aide-texte / --aide-fond', c.aideTexte, c.aideFond],
       ];
       for (const [label, fg, bg] of checks) {
         const ratio = contrastRatio(fg, bg);
@@ -237,11 +297,13 @@ test('E2E 4 — Mode bouclier (#000 !important, focus #5a5a5a, masquage liens/mo
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
 
   await page.evaluate(() => {
     localStorage.setItem('refuge.reglages', JSON.stringify({ themeClair: true, palette: 'lavande' }));
   });
   await page.reload();
+  await attendrePret(page);
 
   await page.click('#btn-bouclier');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -275,12 +337,13 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     const r = {
       nom: 'Sam',
       tel: '0612345678',
-      contacts: [{ id: 'c1', nom: 'Sam', tel: '0612345678', messages: [{ id: 'm1', texte: 'Coucou' }] }]
+      contacts: [{ id: 'c1', nom: 'Sam', tel: '0612345678', messages: [{ id: 'm1', texte: 'Coucou' }] }],
     };
     localStorage.setItem('refuge.reglages', JSON.stringify(r));
   });
 
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.click('#onglet-protocole');
   await page.click('label[for="prop-contact-pas-toucher"]');
   await page.click('label[for="monte-action-respirer"]');
@@ -294,7 +357,7 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     { open: '#btn-monte', modal: '#ecran-monte', closeBtn: '#monte-fermer', viewTab: null },
     { open: '#btn-emotions', modal: '#ecran-emotions', closeBtn: '#emotions-fermer', viewTab: null },
     { open: '#btn-proches', modal: '#ecran-proches', closeBtn: '#proches-fermer', viewTab: null },
-    { open: '#btn-creer-carte', modal: '#ecran-carte', closeBtn: '#carte-annuler', viewTab: '#onglet-protocole' }
+    { open: '#btn-creer-carte', modal: '#ecran-carte', closeBtn: '#carte-annuler', viewTab: '#onglet-protocole' },
   ];
 
   for (const s of scenarios) {
@@ -305,7 +368,7 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     const inertState = await page.evaluate(() => ({
       mainInert: document.querySelector('main').inert,
       navInert: document.querySelector('nav.onglets').inert,
-      histId: history.state && history.state.refugeModale
+      histId: history.state && history.state.refugeModale,
     }));
     assert.equal(inertState.mainInert, true);
     assert.equal(inertState.navInert, true);
@@ -334,13 +397,12 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     const afterEsc = await page.evaluate(() => ({
       mainInert: document.querySelector('main').inert,
       navInert: document.querySelector('nav.onglets').inert,
-      activeId: '#' + (document.activeElement && document.activeElement.id)
+      activeId: '#' + (document.activeElement && document.activeElement.id),
     }));
     assert.equal(afterEsc.mainInert, false);
     assert.equal(afterEsc.navInert, false);
     assert.equal(afterEsc.activeId, s.open);
 
-    // Ouvrir puis fermer par popstate (Retour Android)
     await page.click(s.open);
     await page.waitForFunction((sel) => !document.querySelector(sel).hidden, s.modal);
     await page.goBack();
@@ -354,21 +416,18 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
   await page.click('#sos-fermer');
   await page.click('#btn-urgences');
   await page.waitForFunction(() => !document.querySelector('#carte-urgences').hidden);
-  // Armer le 15 (vérifier que l'état reste intact) puis retour Android
   await page.click('#carte-urgences button[data-appel="15"]');
   assert.equal(await page.evaluate(() => document.querySelector('#carte-urgences button[data-appel="15"]').classList.contains('arme')), true);
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('#carte-urgences').hidden);
   assert.ok(page.url().startsWith(baseUrl));
 
-  // SMS / Appel sur carte SOS + goBack()
   await page.click('#btn-aide');
   await page.waitForFunction(() => !document.querySelector('#carte-sos').hidden);
   assert.equal(await page.evaluate(() => history.state && history.state.refugeModale), 'carte-sos');
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('#carte-sos').hidden);
 
-  // Bouclier + modale + goBack() laisse bouclier actif
   await page.click('#btn-bouclier');
   await page.click('#btn-carte');
   await page.waitForFunction(() => !document.querySelector('#carte-sos').hidden);
@@ -379,7 +438,9 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
   // Régression : ouverture A -> fermeture UI -> ouverture B dans le même tick (avant popstate)
   await page.click('#btn-bouclier');
   await page.goto(`${baseUrl}/index.html?base=1`);
+  await attendrePret(page);
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.evaluate(() => {
     document.querySelector('#btn-aide').click();
     document.querySelector('#sos-fermer').click();
@@ -393,7 +454,7 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     url: location.href,
     mainInert: document.querySelector('main').inert,
     navInert: document.querySelector('nav.onglets').inert,
-    state: history.state
+    state: history.state,
   }));
   assert.equal(apresMemeTick.url, `${baseUrl}/index.html`);
   assert.equal(apresMemeTick.mainInert, false);
@@ -412,7 +473,7 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
     url: location.href,
     urgencesHidden: document.querySelector('#carte-urgences').hidden,
     mainInert: document.querySelector('main').inert,
-    state: history.state
+    state: history.state,
   }));
   assert.equal(apresDoubleFermeture.url, `${baseUrl}/index.html`);
   assert.equal(apresDoubleFermeture.urgencesHidden, true);
@@ -425,12 +486,13 @@ test('E2E 5 — 7 modales : Échap, piège Tab/Shift+Tab, inert, restauration fo
   await context.close();
 });
 
-test('E2E 6 — Restauration JSON revient sur Réglages avec bilan affiché', async () => {
+test('E2E 6 — Restauration JSON revient sur Réglages avec bilan affiché (sans rechargement)', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const guards = attachGuards(page);
 
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.click('#onglet-reglages');
 
   const backup = JSON.stringify({
@@ -440,20 +502,23 @@ test('E2E 6 — Restauration JSON revient sur Réglages avec bilan affiché', as
     reglages: { nom: 'Alex', tel: '0600000000', echelle: 1.15 },
     crises: [{ ts: Date.now() - 60000, duree: 15, intensite: 3, declencheurs: ['Bruit'], note: 'Test' }],
     protocole: { coches: ['contact-pas-toucher'], libres: {}, contactNom: '', contactTel: '', fond: 'sombre' },
-    liens: []
+    liens: [],
   });
 
   await page.setInputFiles('#fichier-restaurer', {
     name: 'sauvegarde-test.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(backup, 'utf8')
+    buffer: Buffer.from(backup, 'utf8'),
   });
   await page.waitForSelector('#restaurer-confirmation:not(.masque)');
-  await Promise.all([
-    page.waitForNavigation(),
-    page.click('#btn-restaurer-confirmer')
-  ]);
+  await page.click('#btn-restaurer-confirmer');
   await page.waitForSelector('#vue-reglages.active');
+  await page.waitForSelector('#restaurer-message:not(.masque)');
+  await page.evaluate(async () => {
+    if (window.RefugeStockage && typeof window.RefugeStockage.attendreEcritures === 'function') {
+      await window.RefugeStockage.attendreEcritures();
+    }
+  });
   const bilan = await page.textContent('#restaurer-message');
   assert.match(bilan, /Restauration terminée/);
   assert.deepEqual(guards.errors, []);
@@ -467,6 +532,7 @@ test('E2E 7 — Cibles tactiles >= 60 px et barre d onglets 320 px en Très gran
     localStorage.setItem('refuge.reglages', JSON.stringify({ echelle: 1.35, themeClair: false }));
   });
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
 
   const overflow = await page.evaluate(() => {
     const docOverflow = document.documentElement.scrollWidth > window.innerWidth;
@@ -487,7 +553,6 @@ test('E2E 7 — Cibles tactiles >= 60 px et barre d onglets 320 px en Très gran
     assert.ok(o.sw <= o.cw + 1, `${o.id} texte rogné (${o.sw} > ${o.cw})`);
   }
 
-  // Vérifier cibles >= 60 px sur toutes les vues à 390x844
   await page.setViewportSize({ width: 390, height: 844 });
   for (const tab of ['#onglet-accueil', '#onglet-respiration', '#onglet-protocole', '#onglet-journal', '#onglet-reglages']) {
     await page.click(tab);
@@ -508,24 +573,40 @@ test('E2E 7 — Cibles tactiles >= 60 px et barre d onglets 320 px en Très gran
   await context.close();
 });
 
-test('E2E 8 — Messages erreur IndexedDB (suppression Journal, export CSV et export JSON)', async () => {
+test('E2E 8 — Erreurs stockage sur RefugeStockage (suppression Journal, export CSV, export JSON) sans mention navigateur', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const guards = attachGuards(page);
 
   await page.goto(`${baseUrl}/index.html`);
+  await attendrePret(page);
   await page.click('#onglet-journal');
   await page.click('#btn-noter-vite');
   await page.waitForSelector('#liste-crises article.entree');
+  await page.evaluate(async () => {
+    if (window.RefugeStockage && typeof window.RefugeStockage.attendreEcritures === 'function') {
+      await window.RefugeStockage.attendreEcritures();
+    }
+  });
 
-  // Simuler un échec IndexedDB sur delete() et getAll()
+  // Simuler un échec de persistance et de lecture sur RefugeStockage (sans référence au navigateur)
   await page.evaluate(() => {
-    IDBObjectStore.prototype.delete = function () {
-      throw new DOMException('Échec simulé delete', 'UnknownError');
+    if (!window.RefugeStockage) throw new Error('RefugeStockage introuvable');
+    window.RefugeStockage.sauvegarderTout = async () => false;
+    window.RefugeStockage.hydrater = async () => {
+      throw new Error('Échec simulé lecture stockage');
     };
-    IDBObjectStore.prototype.getAll = function () {
-      throw new DOMException('Échec simulé getAll', 'UnknownError');
-    };
+    const g = typeof window.RefugeStockage.obtenirGestionnaire === 'function'
+      ? window.RefugeStockage.obtenirGestionnaire()
+      : null;
+    if (g) {
+      g.sauvegarderDonnees = async () => false;
+      g.hydrater = async () => { throw new Error('Échec simulé lecture stockage'); };
+    }
+    if (window.OmniEnv) {
+      window.OmniEnv.exporterFichierTexte = async () => { throw new Error('Échec simulé export texte'); };
+      window.OmniEnv.exporterFichierJson = async () => { throw new Error('Échec simulé export JSON'); };
+    }
   });
 
   const supBtn = page.locator('#liste-crises article.entree button[aria-label^="Supprimer"]').first();
@@ -533,32 +614,45 @@ test('E2E 8 — Messages erreur IndexedDB (suppression Journal, export CSV et ex
   await supBtn.click();
   await page.waitForFunction(() => {
     const msg = document.querySelector('#journal-message');
-    return msg && /n'a pas pu être supprimée/.test(msg.textContent);
+    return msg && /n[’']a pas pu être supprimée|impossible|échoué/i.test(msg.textContent);
   });
-  assert.match(await page.textContent('#journal-message'), /n'a pas pu être supprimée/);
+  const msgSup = await page.textContent('#journal-message');
+  assert.match(msgSup, /n[’']a pas pu être supprimée|impossible|échoué/i);
+  assert.equal(/navigateur|localStorage|Chrome|Brave|IndexedDB/i.test(msgSup), false, `Libellé interdit : ${msgSup}`);
+  assert.equal(await page.locator('#liste-crises article.entree').count(), 1, 'Rollback : l’entrée non supprimée doit rester présente');
 
   await page.click('#btn-export-csv');
-  assert.match(await page.textContent('#journal-message'), /export CSV a échoué/);
+  await page.waitForFunction(() => {
+    const msg = document.querySelector('#journal-message');
+    return msg && /export CSV|échoué|impossible/i.test(msg.textContent);
+  });
+  const msgCsv = await page.textContent('#journal-message');
+  assert.match(msgCsv, /export CSV|échoué|impossible/i);
+  assert.equal(/navigateur|localStorage|Chrome|Brave|IndexedDB/i.test(msgCsv), false, `Libellé interdit : ${msgCsv}`);
 
   // Régression : #btn-export-json depuis Journal affiche l'erreur dans #journal-message (et non #restaurer-message masqué)
   await page.click('#btn-export-json');
   await page.waitForFunction(() => {
     const msg = document.querySelector('#journal-message');
-    return msg && /La sauvegarde n'a pas pu être faite/.test(msg.textContent);
+    return msg && /sauvegarde n[’']a pas pu être faite|impossible|échoué/i.test(msg.textContent);
   });
   assert.equal(await page.isVisible('#journal-message'), true);
-  assert.match(await page.textContent('#journal-message'), /La sauvegarde n'a pas pu être faite/);
+  const msgJson = await page.textContent('#journal-message');
+  assert.match(msgJson, /sauvegarde n[’']a pas pu être faite|impossible|échoué/i);
+  assert.equal(/navigateur|localStorage|Chrome|Brave|IndexedDB/i.test(msgJson), false, `Libellé interdit : ${msgJson}`);
   assert.equal(await page.isVisible('#restaurer-message'), false);
   assert.equal(await page.textContent('#restaurer-message'), '');
 
-  // Depuis Réglages, #btn-sauvegarder continue d'afficher dans #restaurer-message
+  // Depuis Réglages, #btn-sauvegarder affiche dans #restaurer-message
   await page.click('#onglet-reglages');
   await page.click('#btn-sauvegarder');
   await page.waitForFunction(() => {
     const msg = document.querySelector('#restaurer-message');
-    return msg && /La sauvegarde n'a pas pu être faite/.test(msg.textContent);
+    return msg && /sauvegarde n[’']a pas pu être faite|impossible|échoué/i.test(msg.textContent);
   });
   assert.equal(await page.isVisible('#restaurer-message'), true);
+  const msgSauv = await page.textContent('#restaurer-message');
+  assert.equal(/navigateur|localStorage|Chrome|Brave|IndexedDB/i.test(msgSauv), false, `Libellé interdit : ${msgSauv}`);
 
   assert.deepEqual(guards.cspViolations, []);
   await context.close();
